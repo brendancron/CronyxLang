@@ -32,9 +32,9 @@ type HashSet<K> {
     capacity: Int
 }
 
-fn filled(capacity: Int): List<Int> {
-    var slots: List<Int> = [];
-    var at = 0;
+fn filled(capacity: Int): mut List<Int> {
+    var mut slots: List<Int> = [];
+    var mut at = 0;
     while (at < capacity) {
         slots.push(empty());
         at = at + 1;
@@ -42,7 +42,7 @@ fn filled(capacity: Int): List<Int> {
     return slots;
 }
 
-fn new<K>(): HashSet<K> {
+fn new<K>(): mut HashSet<K> {
     var keys: List<K> = [];
     return HashSet { slots: filled(16), keys: keys, size: 0, capacity: 16 };
 }
@@ -53,14 +53,14 @@ fn start_at<K: Hash>(key: K, capacity: Int): Int {
     return h;
 }
 
-fn probe_add<K: Hash>(slots: List<Int>, keys: List<K>, capacity: Int, key: K): Bool {
-    var at = start_at(key, capacity);
-    var probes = 0;
-    var vacated = empty();
+fn probe_add<K: Hash>(slots: mut List<Int>, keys: mut List<K>, capacity: Int, key: K): Bool {
+    var mut at = start_at(key, capacity);
+    var mut probes = 0;
+    var mut vacated = empty();
     while (probes < capacity) {
         var slot = slots[at];
         if (slot == empty()) {
-            var insert_at = at;
+            var mut insert_at = at;
             if (vacated != empty()) { insert_at = vacated; }
             slots[insert_at] = keys.len();
             keys.push(key);
@@ -84,8 +84,8 @@ fn probe_add<K: Hash>(slots: List<Int>, keys: List<K>, capacity: Int, key: K): B
 
 impl HashSet<K> {
     fn contains(self, key: K): Bool {
-        var at = start_at(key, self.capacity);
-        var probes = 0;
+        var mut at = start_at(key, self.capacity);
+        var mut probes = 0;
         while (probes < self.capacity) {
             var slot = self.slots[at];
             if (slot == empty()) { return false; }
@@ -96,16 +96,16 @@ impl HashSet<K> {
         return false;
     }
 
-    fn add(self, key: K) {
+    fn add(mut self, key: K) {
         if (self.size * 2 >= self.capacity) { self.grow(); }
         if (probe_add(self.slots, self.keys, self.capacity, key)) {
             self.size = self.size + 1;
         }
     }
 
-    fn remove(self, key: K): Bool {
-        var at = start_at(key, self.capacity);
-        var probes = 0;
+    fn remove(mut self, key: K): Bool {
+        var mut at = start_at(key, self.capacity);
+        var mut probes = 0;
         while (probes < self.capacity) {
             var slot = self.slots[at];
             if (slot == empty()) { return false; }
@@ -125,8 +125,8 @@ impl HashSet<K> {
     // Walks the slots rather than `keys`, which still holds what `remove`
     // tombstoned.
     fn items(self): List<K> {
-        var out: List<K> = [];
-        var at = 0;
+        var mut out: List<K> = [];
+        var mut at = 0;
         while (at < self.capacity) {
             var slot = self.slots[at];
             if (slot >= 0) { out.push(self.keys[slot]); }
@@ -135,12 +135,12 @@ impl HashSet<K> {
         return out;
     }
 
-    fn grow(self) {
+    fn grow(mut self) {
         var was = self.capacity;
         self.capacity = was * 2;
-        var slots = filled(self.capacity);
-        var keys: List<K> = [];
-        var at = 0;
+        var mut slots = filled(self.capacity);
+        var mut keys: List<K> = [];
+        var mut at = 0;
         while (at < was) {
             var slot = self.slots[at];
             if (slot >= 0) {

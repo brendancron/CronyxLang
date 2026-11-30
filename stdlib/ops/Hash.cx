@@ -27,8 +27,8 @@ impl Hash for Bool {
 
 impl Hash for String {
     fn hash(self): Int {
-        var h = 5381;
-        var at = 0;
+        var mut h = 5381;
+        var mut at = 0;
         while (at < self.len()) {
             h = (h * 31 + ord(self[at])) % 1000000007;
             at = at + 1;

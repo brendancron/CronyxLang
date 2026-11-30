@@ -27,7 +27,7 @@ import { __span } from "Range";
 impl Array<T> {
     /** Whether any slot holds a value equal to this one. */
     fn contains(self, v: T): Bool {
-        var i = 0;
+        var mut i = 0;
         while (i < self.len()) {
             if (self[i] == v) {
                 return true;
@@ -46,15 +46,14 @@ fn __past_end<T>(items: Array<T>): Int {
     return items.len();
 }
 
-// Slicing is indexing by a range, so it is the same operator over a different
-// index — and it copies, because a view would need to say how long it lives.
-impl Index<Range> for Array<T> {
+// A range copies, because a view would need to say how long it lives.
+impl Slice<Range> for Array<T> {
     type Output = Array<T>;
 
     /** A new array holding the slots the range covers. */
-    fn get(self, r: Range): Array<T> {
+    fn slice(&self, r: Range): Array<T> {
         var bounds = __span(r, self.len());
-        return __array_copy(self, bounds.0, bounds.1);
+        return __array_copy(self.*, bounds.0, bounds.1);
     }
 }
 
@@ -81,8 +80,8 @@ fn filled<n: Int, T>(dims: Array<Int>, fill: T) {
     } else {
         gen var len = dims[0];
         gen var rest = dims[1:];
-        gen var out = Array(len, filled<n - 1, T>(rest, fill));
-        gen var i = 1;
+        gen var mut out = Array(len, filled<n - 1, T>(rest, fill));
+        gen var mut i = 1;
         gen while (i < len) {
             out[i] = filled<n - 1, T>(rest, fill);
             i = i + 1;

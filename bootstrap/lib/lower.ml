@@ -50,7 +50,11 @@ let looped span cond body step =
   | Some step ->
     node
       (`Block
-        [ node (`Var_decl (first, None, Some (node (`Bool true))))
+        [ node
+            (`Var_decl
+              ( first
+              , Some { it = Ast.Ty_mut { it = Ast.Ty_name Ast.inferred_type; span; ann = () }; span; ann = () }
+              , Some (node (`Bool true)) ))
         ; node
             (`While
               ( node (`Bool true)

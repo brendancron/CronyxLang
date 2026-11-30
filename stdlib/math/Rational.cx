@@ -29,12 +29,12 @@ derive Eq for Rational;
 
 impl Rational {
     /** `numerator / denominator`. Panics if `denominator` is zero. */
-    fn of(numerator: Int, denominator: Int): Rational {
+    fn of(numerator: Int, denominator: Int): mut Rational {
         return __reduced(BigInt.of(numerator), BigInt.of(denominator));
     }
 
     /** `numerator / denominator`, of any size. Panics if `denominator` is zero. */
-    fn of_big(numerator: BigInt, denominator: BigInt): Rational {
+    fn of_big(numerator: mut BigInt, denominator: mut BigInt): Rational {
         return __reduced(numerator, denominator);
     }
 
@@ -46,8 +46,8 @@ impl Rational {
         if (!__float_is_finite(x)) { return Option.None; }
         // Doubling a float is exact, and one with a fraction is below 2^53, so
         // this stops with the float's value scaled to a whole number.
-        var scaled = x;
-        var halvings = 0;
+        var mut scaled = x;
+        var mut halvings = 0;
         while (scaled != __float_floor(scaled)) {
             scaled = scaled * 2.0;
             halvings += 1;
@@ -64,7 +64,7 @@ impl Rational {
 
 impl Add<Rational> for Rational {
     type Output = Rational;
-    fn add(self, rhs: Rational): Rational {
+    fn add(self, rhs: Rational): mut Rational {
         return __reduced(self.numerator * rhs.denominator + rhs.numerator * self.denominator, self.denominator * rhs.denominator);
     }
 }
@@ -92,7 +92,7 @@ impl Div<Rational> for Rational {
 
 impl Neg for Rational {
     type Output = Rational;
-    fn neg(self): Rational { return Rational { numerator: -self.numerator, denominator: self.denominator }; }
+    fn neg(self): mut Rational { return Rational { numerator: -self.numerator, denominator: self.denominator }; }
 }
 
 impl PartialOrd for Rational {
@@ -106,18 +106,18 @@ impl Ord for Rational {
     }
 }
 
-impl Zero for Rational { fn zero(): Rational { return Rational.of(0, 1); } }
-impl One for Rational { fn one(): Rational { return Rational.of(1, 1); } }
+impl Zero for Rational { fn zero(): mut Rational { return Rational.of(0, 1); } }
+impl One for Rational { fn one(): mut Rational { return Rational.of(1, 1); } }
 impl Num for Rational {}
 
 impl Signed for Rational {
-    fn abs(self): Rational { return Rational { numerator: self.numerator.abs(), denominator: self.denominator }; }
+    fn abs(mut self): mut Rational { return Rational { numerator: self.numerator.abs(), denominator: self.denominator }; }
     fn sign(self): Rational { return Rational { numerator: self.numerator.sign(), denominator: BigInt.of(1) }; }
 }
 
 impl Pow<Int> for Rational {
     /** A negative exponent is the reciprocal's power. Panics for zero to a negative power. */
-    fn pow(self, exponent: Int): Rational {
+    fn pow(mut self, exponent: Int): mut Rational {
         if (exponent < 0) { return __reduced(self.denominator.pow(-exponent), self.numerator.pow(-exponent)); }
         return Rational { numerator: self.numerator.pow(exponent), denominator: self.denominator.pow(exponent) };
     }
@@ -135,10 +135,10 @@ impl Debug for Rational {
     fn debug(self): String { return self.fmt(); }
 }
 
-fn __reduced(numerator: BigInt, denominator: BigInt): Rational {
+fn __reduced(numerator: mut BigInt, denominator: mut BigInt): mut Rational {
     if (denominator.is_zero()) { panic("Division by zero."); }
-    var n = numerator;
-    var d = denominator;
+    var mut n = numerator;
+    var mut d = denominator;
     if (d < BigInt.of(0)) {
         n = -n;
         d = -d;
@@ -147,11 +147,11 @@ fn __reduced(numerator: BigInt, denominator: BigInt): Rational {
     return Rational { numerator: n / g, denominator: d / g };
 }
 
-fn __gcd(a: BigInt, b: BigInt): BigInt {
-    var x = a;
-    var y = b;
+fn __gcd(a: mut BigInt, b: mut BigInt): BigInt {
+    var mut x = a;
+    var mut y = b;
     while (!y.is_zero()) {
-        var r = x % y;
+        var mut r = x % y;
         x = y;
         y = r;
     }
@@ -160,16 +160,16 @@ fn __gcd(a: BigInt, b: BigInt): BigInt {
 
 // A whole-numbered float's exact value, bit by bit: halving one is exact, and
 // so is what is left after taking the halves back.
-fn __whole(x: Float): BigInt {
-    var rest = __float_copysign(x, 1.0);
-    var bits: List<Int> = [];
+fn __whole(x: Float): mut BigInt {
+    var mut rest = __float_copysign(x, 1.0);
+    var mut bits: List<Int> = [];
     while (rest >= 1.0) {
         var half = __float_floor(rest / 2.0);
         bits.push((rest - half * 2.0).to_int());
         rest = half;
     }
-    var n = BigInt.of(0);
-    var i = bits.len() - 1;
+    var mut n = BigInt.of(0);
+    var mut i = bits.len() - 1;
     while (i >= 0) {
         n = n * 2 + bits[i];
         i -= 1;

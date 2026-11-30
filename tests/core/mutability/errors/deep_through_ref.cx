@@ -1,0 +1,6 @@
+type Account { balance: Int }
+flat type Slot { id: Int, acct: Account }
+
+fn peek(s: &Slot) {
+    s.acct.balance = 0;
+}

@@ -1,4 +1,4 @@
-var seen: Set<Int> = [1, 2, 2, 3];
+var mut seen: Set<Int> = [1, 2, 2, 3];
 
 seen.insert(4);
 seen.insert(2);
@@ -13,7 +13,7 @@ print(str(words.len()) + " " + str(words.contains("b")) + " " + str(typeof(words
 var letters: Set<Char> = ['x', 'y', 'x'];
 print(str(letters.len()) + " " + str(letters.contains('y')));
 
-var empty: Set<Int> = [];
+var mut empty: Set<Int> = [];
 print(str(empty.len()) + " " + str(empty.contains(1)));
 empty.insert(7);
 print(str(empty.len()) + " " + str(empty.contains(7)));

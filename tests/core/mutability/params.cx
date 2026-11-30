@@ -1,0 +1,20 @@
+type Account { balance: Int }
+flat type Counter { n: Int }
+
+fn rename(a: mut Account) { a.balance = 0; }
+fn show(a: Account) { print(a.balance); }
+fn bump(c: &mut Counter) { c.n += 1; }
+fn peek(c: &Counter): Int { return c.n; }
+fn counted(n: mut Int): Int {
+    n += 1;
+    return n;
+}
+
+var mut a = Account { balance: 10 };
+rename(a);
+show(a);
+
+var mut c = Counter { n: 0 };
+bump(&mut c);
+print(peek(&c));
+print(counted(4));

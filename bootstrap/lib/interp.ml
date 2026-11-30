@@ -112,6 +112,17 @@ let as_index span = function
   | Int i -> i
   | v -> fail span "Expected an int index, got %s." (type_name v)
 
+(* A method taking `&self` is handed a reference to the object's data, which a
+   flat value never is, so a write through it lands on the shared value. *)
+let handed (ty : Types.ty) data =
+  match ty with
+  | Types.Fn (Types.Named (name, [ _ ]) :: _, _, _) when String.equal name Types.ref_name -> Ref (Cell (ref data))
+  | _ -> data
+
+let as_ref span = function
+  | Ref place -> place
+  | v -> fail span "Expected a reference, got %s." (type_name v)
+
 let in_bounds span items i =
   if i < 0 || i >= Array.length items
   then fail span "Index %d is out of bounds for length %d." i (Array.length items);
@@ -136,7 +147,13 @@ let rec eval env (e : Ast.resolved_expr) : value =
   | `Char c -> Chr c
   | `Bool b -> Bool b
   | `Unit -> Unit
-  | `Var _ | `Field _ | `Array_get _ | `Tuple_get _ -> copied (place env e)
+  | `Var _ | `Field _ | `Array_get _ | `Tuple_get _ | `Deref _ -> copied (place env e)
+  | `Ref (_, target) -> Ref (address env target)
+  | `Deref_assign (target, v) ->
+    let target = as_ref target.Ast.span (eval env target) in
+    let value = eval env v in
+    write target value;
+    value
   | `Assign (name, v) ->
     let value = eval env v in
     (match lookup env name with
@@ -171,11 +188,11 @@ let rec eval env (e : Ast.resolved_expr) : value =
       ( eval env data
       , { made_from = id.Ast.made_from; equal = Option.map (eval env) id.Ast.equal }
       , List.map (fun (name, f) -> name, eval env f) vtable )
-  | `Dyn_call (receiver, name, _, args) ->
+  | `Dyn_call (receiver, name, ty, args) ->
     (match eval env receiver with
      | Object (data, _, vtable) ->
        (match List.assoc_opt name vtable with
-        | Some f -> call span f (data :: eval_all env args)
+        | Some f -> call span f (handed ty data :: eval_all env args)
         | None -> fail span "No '%s' in this object's methods." name)
      | other -> fail span "Expected an object, got %s." (type_name other))
   | `Tuple items -> Tuple (eval_all env items)
@@ -201,7 +218,8 @@ let rec eval env (e : Ast.resolved_expr) : value =
   | `Str_len target -> Int (Array.length (as_text target.Ast.span (eval env target)))
   | `Record_lit fields ->
     Record (nominal e.Ast.ann, List.map (fun (l, v) -> l, ref v) (eval_labeled env fields))
-  | `Variant (name, fields) -> Variant (nominal e.Ast.ann, name, eval_labeled env fields)
+  | `Variant (name, fields) ->
+    Variant (nominal e.Ast.ann, name, List.map (fun (l, v) -> l, ref v) (eval_labeled env fields))
   | `Field_assign (target, label, v) ->
     let target = place env target in
     let value = eval env v in
@@ -236,7 +254,31 @@ and place env (e : Ast.resolved_expr) : value =
     (match place env target with
      | Tuple items -> List.nth items index
      | v -> fail span "Cannot take a field of %s." (type_name v))
+  | `Deref target -> read (as_ref target.Ast.span (eval env target))
   | _ -> eval env e
+
+(* What is not a place -- a call's answer, a literal -- is given one of its own,
+   as a temporary is. *)
+and address env (e : Ast.resolved_expr) : Value.place =
+  let span = e.Ast.span in
+  match e.Ast.it with
+  | `Var name ->
+    (match lookup env name with
+     | Some r -> Cell r
+     | None -> fail span "Undefined variable '%s'." name)
+  | `Field (target, label) ->
+    (match place env target with
+     | Record (_, fields) ->
+       (match List.assoc_opt label fields with
+        | Some cell -> Cell cell
+        | None -> fail span "No field '%s'." label)
+     | v -> fail span "Cannot take a field of %s." (type_name v))
+  | `Array_get (target, index) ->
+    let items = as_array target.Ast.span (eval env target) in
+    let i = as_index index.Ast.span (eval env index) in
+    Slot (items, in_bounds index.Ast.span items i)
+  | `Deref target -> as_ref target.Ast.span (eval env target)
+  | _ -> Cell (ref (eval env e))
 
 and closure env name params body =
   let names = List.map (fun (p : Ast.param) -> p.Ast.name) params in
@@ -348,13 +390,13 @@ and exec_last env (s : Ast.resolved_stmt) =
         (fun ~discards ~otherwise ->
           let f, args = not_tail (fun () -> eval env callee, eval_all env args) in
           hand_back ~discards e.Ast.span f args ~otherwise)
-    | `Dyn_call (receiver, name, _, args) ->
+    | `Dyn_call (receiver, name, ty, args) ->
       Some
         (fun ~discards ~otherwise ->
           match not_tail (fun () -> eval env receiver) with
           | Object (data, _, vtable) ->
             (match List.assoc_opt name vtable with
-             | Some f -> hand_back ~discards e.Ast.span f (data :: not_tail (fun () -> eval_all env args)) ~otherwise
+             | Some f -> hand_back ~discards e.Ast.span f (handed ty data :: not_tail (fun () -> eval_all env args)) ~otherwise
              | None -> fail e.Ast.span "No '%s' in this object's methods." name)
           | other -> fail e.Ast.span "Expected an object, got %s." (type_name other))
     | _ -> None
@@ -419,7 +461,12 @@ and exec env (s : Ast.resolved_stmt) : unit =
     in
     raise (Return_value (v, span))
   | `Match (scrutinee, cases) ->
-    let value = eval env scrutinee in
+    (* Matched through a reference, each binding refers into the payload. *)
+    let rec through referred = function
+      | Ref place -> through true (read place)
+      | value -> referred, value
+    in
+    let referred, value = through false (eval env scrutinee) in
     let bind_case (pattern : Ast.pattern) =
       match pattern, value with
       | Ast.Pat_wild, _ -> Some []
@@ -427,7 +474,9 @@ and exec env (s : Ast.resolved_stmt) : unit =
         when String.equal name tag ->
         Some
           (List.map
-             (fun (label, binding) -> binding, copied (List.assoc label fields))
+             (fun (label, binding) ->
+               let cell = List.assoc label fields in
+               binding, if referred then Ref (Cell cell) else copied !cell)
              (Ast.payload_fields payload))
       | _ -> None
     in

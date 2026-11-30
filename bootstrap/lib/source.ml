@@ -50,6 +50,8 @@ and type_expr (t : Ast.type_expr) =
   | Ast.Ty_name name -> name
   | Ast.Ty_assoc (owner, member) -> type_expr owner ^ "." ^ member
   | Ast.Ty_bind (bound, t) -> bound ^ " = " ^ type_expr t
+  | Ast.Ty_ref (mut, t) -> (if mut then "&mut " else "&") ^ type_expr t
+  | Ast.Ty_mut t -> "mut " ^ type_expr t
   | Ast.Ty_row [] -> "<>"
   | Ast.Ty_row row -> String.trim (row_annotation row)
   (* The pack already carries the dots. *)
@@ -74,7 +76,10 @@ let annotation = function
   | None -> ""
   | Some t -> ": " ^ type_expr t
 
-let param (p : Ast.param) = p.Ast.name ^ annotation p.Ast.ty
+let param (p : Ast.param) =
+  match Ast.receiver_written p with
+  | Some written -> written
+  | None -> p.Ast.name ^ annotation p.Ast.ty
 
 let static_params (cs : Ast.static_param list) =
   match cs with
@@ -134,6 +139,9 @@ let rec expr (e : Ast.expr) : string =
     Printf.sprintf "%s[%s] = %s" (expr target) (expr index) (expr v)
   | `Tuple items -> Printf.sprintf "(%s)" (arguments items)
   | `Tuple_get (target, at) -> Printf.sprintf "%s.%d" (expr target) at
+  | `Ref (mut, target) -> Printf.sprintf "(%s%s)" (if mut then "&mut " else "&") (expr target)
+  | `Deref target -> Printf.sprintf "%s.*" (expr target)
+  | `Deref_assign (target, v) -> Printf.sprintf "%s.* = %s" (expr target) (expr v)
   | `Spread inner -> "..." ^ expr inner
   | `Record_lit fields -> Printf.sprintf "{ %s }" (labelled fields)
   | `Field (target, label) -> Printf.sprintf "%s.%s" (expr target) label
@@ -329,6 +337,13 @@ and stmt depth (s : Ast.stmt) : string =
   | `Var_tuple (names, init) ->
     line (Printf.sprintf "var (%s) = %s;" (String.concat ", " names) (expr init))
   | `Var_decl (name, ty, init) ->
+    let name, ty =
+      match ty with
+      | Some { Ast.it = Ast.Ty_mut { Ast.it = Ast.Ty_name held; _ }; _ } when String.equal held Ast.inferred_type ->
+        "mut " ^ name, None
+      | Some { Ast.it = Ast.Ty_mut held; _ } -> "mut " ^ name, Some held
+      | _ -> name, ty
+    in
     line
       (Printf.sprintf
          "var %s%s%s;"

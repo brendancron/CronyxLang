@@ -25,7 +25,7 @@ type Nfa {
     accept: List<Int>
 }
 
-fn new(start: Int): Nfa {
+fn new(start: Int): mut Nfa {
     var states: List<Int> = [start];
     var alphabet: List<Int> = [];
     var transitions: List<Transition> = [];
@@ -48,10 +48,10 @@ fn set_contains(set: List<Int>, val: Int): Bool {
 
 // The states reachable from these without consuming anything. The worklist is
 // walked by index rather than being re-sliced, so it costs one pass.
-fn epsilon_closure(nfa: Nfa, states: List<Int>): List<Int> {
-    var closure: List<Int> = [];
+fn epsilon_closure(nfa: Nfa, states: List<Int>): mut List<Int> {
+    var mut closure: List<Int> = [];
     for (state in states) { closure.push(state); }
-    var at = 0;
+    var mut at = 0;
     while (at < closure.len()) {
         var state = closure[at];
         for (t in nfa.transitions) {
@@ -65,7 +65,7 @@ fn epsilon_closure(nfa: Nfa, states: List<Int>): List<Int> {
 }
 
 fn step(nfa: Nfa, states: List<Int>, symbol: Int): List<Int> {
-    var reached: List<Int> = [];
+    var mut reached: List<Int> = [];
     for (state in states) {
         for (t in nfa.transitions) {
             if (t.src == state && t.on != epsilon() && t.on == symbol
@@ -81,7 +81,7 @@ fn is_accept(nfa: Nfa, id: Int): Bool { return set_contains(nfa.accept, id); }
 
 fn simulate(nfa: Nfa, input: List<Int>): Bool {
     var start: List<Int> = [nfa.start];
-    var current = epsilon_closure(nfa, start);
+    var mut current = epsilon_closure(nfa, start);
     for (symbol in input) {
         current = epsilon_closure(nfa, step(nfa, current, symbol));
     }
@@ -92,14 +92,14 @@ fn simulate(nfa: Nfa, input: List<Int>): Bool {
 }
 
 impl Nfa {
-    fn add_state(self, id: Int) { self.states.push(id); }
-    fn add_symbol(self, symbol: Int) { self.alphabet.push(symbol); }
-    fn add_transition(self, src: Int, on: Int, to: Int) {
+    fn add_state(mut self, id: Int) { self.states.push(id); }
+    fn add_symbol(mut self, symbol: Int) { self.alphabet.push(symbol); }
+    fn add_transition(mut self, src: Int, on: Int, to: Int) {
         self.transitions.push(Transition { src: src, on: on, to: to });
     }
-    fn add_epsilon(self, src: Int, to: Int) {
+    fn add_epsilon(mut self, src: Int, to: Int) {
         self.transitions.push(Transition { src: src, on: epsilon(), to: to });
     }
-    fn add_accept(self, id: Int) { self.accept.push(id); }
+    fn add_accept(mut self, id: Int) { self.accept.push(id); }
     fn accepts(self, input: List<Int>): Bool { return simulate(self, input); }
 }

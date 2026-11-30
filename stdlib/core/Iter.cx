@@ -50,7 +50,7 @@ trait Iterable<T> {
 impl Iterable<T> for List<T> {
     fn iter(self): Iter<T, <>> {
         var items = self;
-        var at = 0;
+        var mut at = 0;
         return Iter {
             next: () => {
                 if (at >= items.len()) { return Option.None; }
@@ -65,7 +65,7 @@ impl Iterable<T> for List<T> {
 impl Iterable<T> for Array<T> {
     fn iter(self): Iter<T, <>> {
         var items = self;
-        var at = 0;
+        var mut at = 0;
         return Iter {
             next: () => {
                 if (at >= items.len()) { return Option.None; }

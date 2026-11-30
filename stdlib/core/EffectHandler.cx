@@ -41,15 +41,14 @@ fn handled(op: MethodSig): MethodSig {
     if (!takes_control(op)) { return op; }
 
     var answer = TypeExpr.of(TypeKind.Named("R".as_name()));
-    var resumes = TypeExpr.of(TypeKind.Named("Unit".as_name()));
-    match op.signature.ret {
-        Option.Some(t) => { resumes = t; }
-        _ => {}
-    }
+    var resumes = match op.signature.ret {
+        Option.Some(t) => t,
+        _ => TypeExpr.of(TypeKind.Named("Unit".as_name())),
+    };
 
     var row = "Rho".as_name();
     var performs = [Applied { name: row, args: [] }];
-    var params: List<Param> = [];
+    var mut params: List<Param> = [];
     for (p in op.params) { params.push(p); }
     if (!marked(op, "abort")) {
         params.push(Param {
@@ -59,7 +58,7 @@ fn handled(op: MethodSig): MethodSig {
         });
     }
 
-    var static_params: List<StaticParam> = [];
+    var mut static_params: List<StaticParam> = [];
     for (sp in op.signature.static_params) { static_params.push(sp); }
     static_params.push(StaticParam { name: row, ty: Option.None, pack: false });
 

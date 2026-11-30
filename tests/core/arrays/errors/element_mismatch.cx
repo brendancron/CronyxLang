@@ -1,2 +1,2 @@
-var xs = [1];
+var mut xs = [1];
 xs[0] = "s";

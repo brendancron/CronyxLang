@@ -7,11 +7,11 @@ print(encode(sha1("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".byt
 print(encode(sha1("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu".bytes())));
 
 var message = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
-var pieces = Sha1.new();
-var at = 0;
-var size = 1;
+var mut pieces = Sha1.new();
+var mut at = 0;
+var mut size = 1;
 while (at < message.len()) {
-    var end = at + size;
+    var mut end = at + size;
     if (end > message.len()) { end = message.len(); }
     pieces.update(message[at:end].bytes());
     at = end;

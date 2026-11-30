@@ -6,14 +6,14 @@ type Vec2 {
 impl Add<Vec2> for Vec2 {
     type Output = Vec2;
 
-    fn add(self, rhs: Vec2): Vec2 {
+    fn add(self, rhs: Vec2): mut Vec2 {
         return Vec2 { x: self.x + rhs.x, y: self.y + rhs.y };
     }
 }
 
-fn sum<T>(xs: Array<T>): T {
-    var total = xs[0];
-    var i = 1;
+fn sum<T>(xs: mut Array<T>): T {
+    var mut total = xs[0];
+    var mut i = 1;
     while (i < 3) {
         total = total + xs[i];
         i = i + 1;

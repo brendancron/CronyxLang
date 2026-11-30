@@ -1,30 +1,30 @@
 import "std/collections/HashMap";
 import "std/collections/HashSet";
 
-var m: HashMap.HashMap<String, Int> = HashMap.new();
+var mut m: HashMap.HashMap<String, Int> = HashMap.new();
 m.set("a", 1);
 m.set("b", 2);
 m.set("c", 3);
 
-var count = 0;
+var mut count = 0;
 for (k in m.keys()) {
     count = count + 1;
 }
 print(count);
 
-var s: HashSet.HashSet<String> = HashSet.new();
+var mut s: HashSet.HashSet<String> = HashSet.new();
 s.add("x");
 s.add("y");
 s.add("z");
 
-var total = 0;
+var mut total = 0;
 for (v in s.items()) {
     total = total + 1;
 }
 print(total);
 
 var nums = [10, 20, 30];
-var sum = 0;
+var mut sum = 0;
 for (n in nums) {
     sum = sum + n;
 }

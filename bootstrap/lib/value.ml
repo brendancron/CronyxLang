@@ -11,16 +11,23 @@ type value =
   (* The declared type each was built as, if any. Writing one back into
      generated code needs it, and the structure alone does not say it. *)
   | Record of string option * (string * value ref) list
-  | Variant of string option * string * (string * value) list
+  (* Each payload value is a cell, so a match through a `&mut` can write it. *)
+  | Variant of string option * string * (string * value ref) list
   (* A value behind a trait: the data, the type it was made from, and the impl
      chosen for each method the trait declared. Which body runs is read from
      here, not from the call. *)
   | Object of value * identity * (string * value) list
   | Fn of fn
+  (* What `&e` makes: the place itself, so a write through it lands there. *)
+  | Ref of place
   | Span of Ast.span
   (* Apart from a string, so only what reflection handed out can be spliced
      into a name position. *)
   | Name of string
+
+and place =
+  | Cell of value ref
+  | Slot of value array * int
 
 and fn =
   { name : string
@@ -62,10 +69,27 @@ let rec lookup env name =
 
 let define env name v = Hashtbl.replace env.vars name (ref v)
 
+let read = function
+  | Cell cell -> !cell
+  | Slot (items, i) -> items.(i)
+
+let write place v =
+  match place with
+  | Cell cell -> cell := v
+  | Slot (items, i) -> items.(i) <- v
+
+let same_place a b =
+  match a, b with
+  | Cell x, Cell y -> x == y
+  | Slot (x, i), Slot (y, j) -> x == y && i = j
+  | _ -> false
+
 (* The fields of a flat record that are plain are shared by the copy. *)
 let rec copied = function
   | Record (Some name, fields) when Types.is_flat name ->
     Record (Some name, List.map (fun (label, cell) -> label, ref (copied !cell)) fields)
+  | Variant (Some name, tag, fields) when Types.is_flat name ->
+    Variant (Some name, tag, List.map (fun (label, cell) -> label, ref (copied !cell)) fields)
   | v -> v
 
 let type_name = function
@@ -81,6 +105,7 @@ let type_name = function
   | Unit -> "unit"
   | Array _ -> "array"
   | Fn _ -> "fn"
+  | Ref _ -> "reference"
   | Span _ -> "span"
   | Name _ -> "name"
   | Object _ -> "object"
@@ -91,7 +116,7 @@ let rec string_of_value = function
   | Tuple items -> "(" ^ String.concat ", " (List.map string_of_value items) ^ ")"
   | Variant (_, name, []) -> name
   | Variant (_, name, fields) ->
-    name ^ "(" ^ String.concat ", " (List.map (fun (_, v) -> string_of_value v) fields) ^ ")"
+    name ^ "(" ^ String.concat ", " (List.map (fun (_, v) -> string_of_value !v) fields) ^ ")"
   | Record (_, fields) ->
     "{ "
     ^ String.concat ", " (List.map (fun (l, v) -> l ^ ": " ^ string_of_value !v) fields)
@@ -107,6 +132,7 @@ let rec string_of_value = function
   | Bool b -> string_of_bool b
   | Unit -> "unit"
   | Fn f -> Printf.sprintf "<fn %s>" f.name
+  | Ref place -> string_of_value (read place)
   | Object (data, _, _) -> string_of_value data
   | Span s ->
     (match Source_map.Span.view s with
@@ -152,7 +178,7 @@ let rec equal_with span seen a b =
     | Variant (_, n, a), Variant (_, m, b) ->
       String.equal n m
       && List.length a = List.length b
-      && List.for_all2 (fun (_, x) (_, y) -> equal_with span seen x y) a b
+      && List.for_all2 (fun (_, x) (_, y) -> equal_with span seen !x !y) a b
     | Int x, Int y -> x = y
     (* IEEE 754's, so NaN equals nothing, itself included, and -0.0 equals 0.0. *)
     | Float x, Float y -> x = y
@@ -174,6 +200,7 @@ let rec equal_with span seen a b =
           | _ -> equal_with span seen x y)
     | Name x, Name y -> String.equal x y
     | Span x, Span y -> x == y
+    | Ref x, Ref y -> same_place x y || equal_with span seen (read x) (read y)
     | _ -> false)
 
 let values_equal span a b = equal_with span [] a b
@@ -193,6 +220,7 @@ let rec same span a b =
   | Variant (_, n, a), Variant (_, m, b) ->
     String.equal n m
     && List.length a = List.length b
-    && List.for_all2 (fun (_, x) (_, y) -> same span x y) a b
+    && List.for_all2 (fun (_, x) (_, y) -> same span !x !y) a b
   | Object (x, _, _), Object (y, _, _) -> same span x y
+  | Ref x, Ref y -> same_place x y
   | a, b -> values_equal span a b

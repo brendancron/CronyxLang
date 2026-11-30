@@ -1,0 +1,17 @@
+flat type Counter { n: Int }
+type Account { balance: Int }
+
+var mut c = Counter { n: 0 };
+c.n = 1;
+c = Counter { n: c.n + 1 };
+print(c.n);
+
+var mut a = Account { balance: 10 };
+a.balance -= 3;
+print(a.balance);
+
+var mut i = 0;
+while (i < 3) { i += 1; }
+print(i);
+
+for (var mut k = 0; k < 2; k += 1) { print(k); }

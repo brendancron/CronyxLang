@@ -1,0 +1,30 @@
+flat type Counter { n: Int }
+type Box<T> { at: &T }
+
+fn first(xs: &List<Counter>): mut &Counter { return &xs[0]; }
+fn bump(c: &mut Counter) { c.n = c.n + 1; }
+fn swap(a: &mut Int, b: &mut Int) {
+    var t = a.*;
+    a.* = b.*;
+    b.* = t;
+}
+
+var xs: List<Counter> = [Counter { n: 1 }];
+bump(first(&xs));
+print(xs[0].n);
+
+var mut c = Counter { n: 4 };
+var boxed = Box { at: &c };
+c.n = 5;
+print(boxed.at.n);
+
+var a = Counter { n: 1 };
+var b = Counter { n: 2 };
+var mut all: List<&Counter> = [&a, &b];
+all[1].n = 20;
+print(b.n);
+
+var mut x = 1;
+var mut y = 2;
+swap(&mut x, &mut y);
+print(str(x) + " " + str(y));

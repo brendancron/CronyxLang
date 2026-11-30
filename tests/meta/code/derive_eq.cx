@@ -5,7 +5,7 @@ type Point { x: Int, y: Int, z: Int }
 fn derive_eq(shape: TypeShape) {
     match shape {
         TypeShape.Product(t, _, fields) => {
-            var check = code(true);
+            var mut check = code(true);
             for (f in fields) {
                 var field = f.name;
                 check = code(check && self.field == other.field);

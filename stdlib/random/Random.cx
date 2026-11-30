@@ -32,7 +32,7 @@ fn random_int(low: Int, high: Int): <Random> Int {
     // multiple of `span` is redrawn, or low results would come up more often.
     var largest = 0x3FFFFFFFFFFFFFFF;
     var limit = largest - (largest % span);
-    var drawn = random_bits();
+    var mut drawn = random_bits();
     while (drawn >= limit) { drawn = random_bits(); }
     return low + drawn % span;
 }
@@ -54,8 +54,8 @@ fn choose<T>(items: Array<T>): <Random> Option<T> {
 }
 
 /** Puts the list in a random order, every order as likely as any other. */
-fn shuffle<T>(items: List<T>): <Random> Unit {
-    var i = items.len() - 1;
+fn shuffle<T>(items: mut List<T>): <Random> Unit {
+    var mut i = items.len() - 1;
     while (i > 0) {
         var j = random_int(0, i + 1);
         var held = items[i];

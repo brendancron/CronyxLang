@@ -12,7 +12,7 @@ fn greet() {
 greet();
 
 for (a in typeof(Person).attrs) {
-    var written = str(a.name);
+    var mut written = str(a.name);
     for (arg in a.args) {
         match arg {
             AttrArg.Str(v) => { written = written + "=" + v; }

@@ -66,8 +66,8 @@ impl TypeRef {
         match self {
             TypeRef.Named(name, args) => {
                 if (args.len() == 0) { return str(name); }
-                var parts: List<String> = [str(name), "<"];
-                for (var i = 0; i < args.len(); i += 1) {
+                var mut parts: List<String> = [str(name), "<"];
+                for (var mut i = 0; i < args.len(); i += 1) {
                     if (i > 0) { parts.push(", "); }
                     parts.push(args[i].text());
                 }

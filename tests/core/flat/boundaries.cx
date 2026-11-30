@@ -1,17 +1,17 @@
 flat type Counter { n: Int }
 
 fn bump(c: Counter): Counter {
-    var c2 = c;
+    var mut c2 = c;
     c2.n = c2.n + 1;
     return c2;
 }
 
 fn poke(c: Counter) {
-    var local = c;
+    var mut local = c;
     local.n = 100;
 }
 
-var c = Counter { n: 0 };
+var mut c = Counter { n: 0 };
 var d = bump(c);
 print(c.n);
 print(d.n);
@@ -20,7 +20,7 @@ poke(c);
 print(c.n);
 
 type Holder { counter: Counter }
-var h = Holder { counter: c };
+var mut h = Holder { counter: c };
 h.counter.n = 5;
 print(c.n);
 print(h.counter.n);
@@ -32,7 +32,7 @@ print(xs[0].n);
 var o: Option<Counter> = Option.Some(c);
 match o {
     Option.Some(inner) => {
-        var mine = inner;
+        var mut mine = inner;
         mine.n = 8;
         print(mine.n);
     }

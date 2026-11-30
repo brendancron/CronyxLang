@@ -63,7 +63,7 @@ let rec reify_with ~names span (v : Value.value) : Ast.expr option =
           | values -> Ast.P_fields (List.combine (List.map fst fields) values)
         in
         at (`New_variant (ty, variant, payload)))
-      (all (List.map snd fields))
+      (all (List.map (fun (_, v) -> !v) fields))
   | Value.Name n when names -> Some (at (`Name n))
   | _ -> None
 
@@ -96,8 +96,8 @@ let rec built span (v : Value.value) : Ast.expr =
     let payload : Ast.expr Ast.payload =
       match fields with
       | [] -> Ast.P_none
-      | _ when positional -> Ast.P_tuple (List.map (fun (_, v) -> built v) fields)
-      | _ -> Ast.P_fields (List.map (fun (l, v) -> l, built v) fields)
+      | _ when positional -> Ast.P_tuple (List.map (fun (_, v) -> built !v) fields)
+      | _ -> Ast.P_fields (List.map (fun (l, v) -> l, built !v) fields)
     in
     at (`New_variant (ty, variant, payload))
   | _ ->
@@ -113,6 +113,7 @@ let rec type_expr_of ?(opened = false) span (t : Types.ty) : Ast.type_expr =
   let all = List.map (type_expr_of span) in
   let labels (row : Types.row) = List.map (fun (l, args) -> l, all args) row.Types.labels in
   match t with
+  | Types.Named (n, [ inner ]) when String.equal n Types.ref_name -> at (Ast.Ty_ref (false, type_expr_of span inner))
   | Types.Named (n, []) | Types.Sum (n, []) -> at (Ast.Ty_name n)
   | Types.Named (n, args) | Types.Sum (n, args) ->
     (* A pack argument is written as the types it holds. *)
@@ -138,7 +139,7 @@ let str_value text = Value.Str (Utf8.decode text)
 let array_value items = Value.Array (Array.of_list items)
 let record_value name fields = Value.Record (Some name, List.map (fun (l, v) -> l, ref v) fields)
 let variant_value ty label payload =
-  Value.Variant (Some ty, label, List.mapi (fun i v -> string_of_int i, v) payload)
+  Value.Variant (Some ty, label, List.mapi (fun i v -> string_of_int i, ref v) payload)
 
 let reflection = Core.reflect "Type"
 
@@ -216,10 +217,13 @@ let params_value name =
 
 (* Neither kind of type carries what it declares, so both are read from the
    tables the checker built. *)
-let shape_of (ty : Types.ty) =
+let rec shape_of (ty : Types.ty) =
   match ty with
   | Types.Int | Types.Float | Types.Str | Types.Byte | Types.Chr | Types.Bool | Types.Unit ->
     variant_value Core.shape "Scalar" []
+  (* What it refers to, read through it: a field, a method and a match reach
+     through a reference on their own. *)
+  | Types.Named (name, [ inner ]) when String.equal name Types.ref_name -> shape_of inner
   | Types.Named (name, args) when not (String.equal name Types.array_name) ->
     let each (label, ty) =
       let carried = Typecheck.attrs_of name label in

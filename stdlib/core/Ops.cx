@@ -216,22 +216,41 @@ trait BitNot {
 }
 
 /**
- * `self[at]`.
+ * `self[at]`, read.
  *
- * The index is a parameter, so one type may be indexed in more than one way:
- * a list is `Index<Int>` for an element and `Index<Range>` for a slice.
+ * The index is a parameter, so one type may be indexed in more than one way.
+ *
+ * `get` answers with a reference to what is at the index, and `xs[i]` read as
+ * a value reads through it: a flat element is copied out, a plain one is the
+ * shared object.
  */
 trait Index<Idx> {
     /** What is found at an index, which a range and an integer need not share. */
     type Output;
     /** What is at the index. */
-    fn get(self, at: Idx): Output;
+    fn get(&self, at: Idx): &Output;
 }
 
-/** `self[at] = v`. Indexing has to work first, which is what the bound says. */
-trait IndexSet<Idx>: Index<Idx> {
-    /** Puts the value at the index, and answers with it. */
-    fn set(self, at: Idx, v: Output): Output;
+/**
+ * `self[a:b]`: a range finds a new value, copied out, rather than a place.
+ *
+ * A list is `Slice<Range>` for a run of its values and `Index<Int>` for one of
+ * them: which a `[]` reaches depends on what is written inside it.
+ */
+trait Slice<Idx> {
+    /** What a range finds. */
+    type Output;
+    /** A new value holding what the range covers. */
+    fn slice(&self, at: Idx): Output;
+}
+
+/**
+ * `self[at] = v` and `self[at].x = v`, which write through the reference
+ * `get_mut` answers with, so the element changes where it is.
+ */
+trait IndexMut<Idx>: Index<Idx> {
+    /** What is at the index, to be written through. */
+    fn get_mut(&mut self, at: Idx): &mut Output;
 }
 
 // What `var xs: List<Int> = [1, 2, 3]` reaches. A literal is an array, and the
@@ -245,5 +264,5 @@ trait IndexSet<Idx>: Index<Idx> {
  */
 trait FromArray<T> {
     /** The collection holding what the array holds. */
-    fn from_array(items: Array<T>): Self;
+    fn from_array(items: Array<T>): mut Self;
 }

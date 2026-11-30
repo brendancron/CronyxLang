@@ -220,6 +220,11 @@ let span = Named (span_name, [])
 
 let string_name = "String"
 
+(* `&T` and `&mut T` are one type to inference: `mut` is a permission. *)
+let ref_name = "type#ref"
+let iref t = INamed (ref_name, [ t ])
+let reference t = Named (ref_name, [ t ])
+
 let array_len = "len"
 let array elem = Named (array_name, [ elem ])
 let iarray elem = INamed (array_name, [ elem ])
@@ -305,6 +310,7 @@ and string_of_infer_ty seen (t : infer_ty) : string =
     Printf.sprintf "(%s)" (String.concat ", " (List.map string_of_infer_ty items))
   | IPack items -> String.concat ", " (List.map string_of_infer_ty items)
   | ISpread inner -> "..." ^ string_of_infer_ty inner
+  | INamed (name, [ inner ]) when String.equal name ref_name -> "&" ^ string_of_infer_ty inner
   | INamed (name, args) | ISum (name, args) ->
     name ^ string_of_infer_args args
   | IRecord f ->
@@ -370,6 +376,7 @@ and string_of_ty seen (t : ty) : string =
     Printf.sprintf "(%s)" (String.concat ", " (List.map string_of_ty items))
   | Pack items -> String.concat ", " (List.map string_of_ty items)
   | Spread inner -> "..." ^ string_of_ty inner
+  | Named (name, [ inner ]) when String.equal name ref_name -> "&" ^ string_of_ty inner
   | Named (name, args) | Sum (name, args) -> name ^ string_of_args args
   | Record fields ->
     Printf.sprintf

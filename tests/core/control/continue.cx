@@ -1,4 +1,4 @@
-var i = 0;
+var mut i = 0;
 while (i < 5) {
     i += 1;
     if (i % 2 == 0) { continue; }
@@ -8,12 +8,12 @@ for (x in [1, 2, 3, 4]) {
     if (x == 2) { continue; }
     print(x);
 }
-for (var j = 0; j < 4; j += 1) {
+for (var mut j = 0; j < 4; j += 1) {
     if (j == 1) { continue; }
     print(j);
 }
-for (var a = 0; a < 2; a += 1) {
-    for (var b = 0; b < 3; b += 1) {
+for (var mut a = 0; a < 2; a += 1) {
+    for (var mut b = 0; b < 3; b += 1) {
         if (b == 1) { continue; }
         print(str(a) + "," + str(b));
     }

@@ -457,6 +457,8 @@ let rewrite
         Ast.Ty_name ((Hashtbl.find aliases namespace) member)
       | Ast.Ty_assoc (owner, member) -> Ast.Ty_assoc (type_expr owner, member)
       | Ast.Ty_bind (bound, t) -> Ast.Ty_bind (bound, type_expr t)
+      | Ast.Ty_ref (mut, t) -> Ast.Ty_ref (mut, type_expr t)
+      | Ast.Ty_mut t -> Ast.Ty_mut (type_expr t)
       | Ast.Ty_row row -> Ast.Ty_row (effect_row row)
       | Ast.Ty_app (name, args) ->
         Ast.Ty_app (resolve_type name, List.map type_expr args)
@@ -658,6 +660,7 @@ let rewrite
       | #Ast.compound as c -> (Ast.map_compound go c :> Ast.expr_kind)
       | #Ast.indexing as i -> (Ast.map_indexing go i :> Ast.expr_kind)
       | #Ast.tuple as t -> (Ast.map_tuple go t :> Ast.expr_kind)
+      | #Ast.refs as t -> (Ast.map_refs go t :> Ast.expr_kind)
       | #Ast.spread as s -> (Ast.map_spread go s :> Ast.expr_kind)
       | #Ast.record as r -> (Ast.map_record go r :> Ast.expr_kind)
       | #Ast.collection as c -> (Ast.map_collection go c :> Ast.expr_kind)

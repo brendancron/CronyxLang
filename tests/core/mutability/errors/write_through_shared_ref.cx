@@ -1,0 +1,3 @@
+flat type Counter { n: Int }
+
+fn bump(c: &Counter) { c.n = c.n + 1; }

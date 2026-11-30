@@ -1,0 +1,27 @@
+type Ring { items: Array<Int>, head: Int }
+
+impl Index<Int> for Ring {
+    type Output = Int;
+
+    fn get(&self, at: Int): &Int {
+        print("get " + str(at));
+        return &self.items[(self.head + at) % self.items.len()];
+    }
+}
+
+impl IndexMut<Int> for Ring {
+    fn get_mut(&mut self, at: Int): &mut Int {
+        print("get_mut " + str(at));
+        return &mut self.items[(self.head + at) % self.items.len()];
+    }
+}
+
+var mut r = Ring { items: [10, 20, 30], head: 1 };
+print(r[0]);
+r[0] = 5;
+r[1] += 1;
+var e = &r[2];
+print(e.*);
+var m = &mut r[2];
+m.* = 0;
+print(r.items);

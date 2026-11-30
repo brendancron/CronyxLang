@@ -6,7 +6,7 @@ print((-3.9).to_int());
 print(0.5.to_int());
 
 var xs = [1, 2, 4];
-var sum = 0;
+var mut sum = 0;
 for (x in xs) {
     sum += x;
 }

@@ -27,7 +27,7 @@ fn joined<t: (Int, String)>(): String {
 }
 
 fn total<xs: Array<Int>>(): Int {
-    var n = 0;
+    var mut n = 0;
     for (x in xs) {
         n = n + x;
     }

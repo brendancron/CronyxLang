@@ -7,7 +7,7 @@ trait Show { fn show(self): String; }
 fn derive(shape: TypeShape) for Eq {
     match shape {
         TypeShape.Product(t, _, fields) => {
-            var check = code(true);
+            var mut check = code(true);
             for (f in fields) {
                 var field = f.name;
                 check = code(check && self.field == other.field);
@@ -26,7 +26,7 @@ fn derive(shape: TypeShape) for Show {
     match shape {
         TypeShape.Product(t, _, fields) => {
             var label = str(t);
-            var text = code(label);
+            var mut text = code(label);
             for (f in fields) {
                 var field = f.name;
                 text = code(text + " " + str(self.field));

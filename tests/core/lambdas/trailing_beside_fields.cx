@@ -12,7 +12,7 @@ match Shape.Rect { w: 2, h: 3 } {
     _ => { print(0); }
 }
 
-var total = 0;
+var mut total = 0;
 for (p in ps) { total += p.x; }
 print(total);
 if (ps[0] == Point { x: 1, y: 2 }) { print("same"); }

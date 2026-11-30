@@ -83,6 +83,9 @@ and type_expr_kind =
   | Ty_bind of string * type_expr
   (* `<Async, E>` as an argument, where the type's parameter stands in a row. *)
   | Ty_row of (string * type_expr list) list
+  (* `&T` and `&mut T`; the flag is whether it was written `mut`. *)
+  | Ty_ref of bool * type_expr
+  | Ty_mut of type_expr
 
 (* [implicit] marks a trailing lambda whose parameters were not written, so how
    many it has is not known until the expected type says. *)
@@ -91,6 +94,23 @@ type param =
   ; ty : type_expr option
   ; implicit : bool
   }
+
+(* `&self`, `&mut self` and `mut self` are `self` with a type: `&Self`,
+   `&mut Self` and `mut Self`. *)
+let self_type span (t : type_expr_kind -> type_expr_kind) : type_expr =
+  { it = t (Ty_name "Self"); span; ann = () }
+
+let receiver_written (p : param) =
+  match p.name, p.ty with
+  | "self", Some { it = Ty_ref (false, { it = Ty_name "Self"; _ }); _ } -> Some "&self"
+  | "self", Some { it = Ty_ref (true, { it = Ty_name "Self"; _ }); _ } -> Some "&mut self"
+  | "self", Some { it = Ty_mut { it = Ty_name "Self"; _ }; _ } -> Some "mut self"
+  | _ -> None
+
+let takes_reference (p : param) =
+  match p.ty with
+  | Some { it = Ty_ref _; _ } -> true
+  | _ -> false
 
 type static_param =
   { sp_name : string
@@ -197,6 +217,17 @@ type 'e compound =
 type 'e indexing =
   [ `Index of 'e * 'e
   | `Index_assign of 'e * 'e * 'e
+  ]
+
+(* `r.* += v` is a compound field target under a label no field can have, so
+   the checker evaluates [r] once, as it does every other target. *)
+let deref_label = "*"
+
+(* `&e` and `&mut e`, the flag saying which; `e.*`, and `e.* = v`. *)
+type 'e refs =
+  [ `Ref of bool * 'e
+  | `Deref of 'e
+  | `Deref_assign of 'e * 'e
   ]
 
 type 'e tuple =
@@ -496,6 +527,7 @@ and expr_kind =
   | expr logic
   | expr compound
   | expr indexing
+  | expr refs
   | expr tuple
   | expr spread
   | expr record
@@ -538,6 +570,7 @@ and resolved_expr_kind =
   | resolved_expr vars
   | resolved_expr ops
   | resolved_expr logic
+  | resolved_expr refs
   | resolved_expr tuple
   | resolved_expr record
   | resolved_expr arrays
@@ -582,6 +615,12 @@ let map_indexing (f : 'a -> 'b) (e : 'a indexing) : 'b indexing =
   | `Index (target, i) -> `Index (f target, f i)
   | `Index_assign (target, i, v) -> `Index_assign (f target, f i, f v)
 
+let map_refs (f : 'a -> 'b) (e : 'a refs) : 'b refs =
+  match e with
+  | `Ref (mut, target) -> `Ref (mut, f target)
+  | `Deref target -> `Deref (f target)
+  | `Deref_assign (target, v) -> `Deref_assign (f target, f v)
+
 let map_spread (f : 'a -> 'b) (e : 'a spread) : 'b spread =
   match e with
   | `Spread inner -> `Spread (f inner)
@@ -623,6 +662,9 @@ let generated parts =
 let open_row = generated [ "row"; "open" ]
 
 let absent_type = Types.absent_name
+
+(* What `var mut c = e` leaves its type as: whatever `e` is. *)
+let inferred_type = "_"
 
 (* A type processed code shows where the checker had not settled one. *)
 let open_type = generated [ "type"; "open" ]
@@ -742,7 +784,8 @@ let rec mentions name (t : type_expr) =
     List.exists (mentions name) params
     || mentions name ret
     || List.exists (fun (l, args) -> String.equal l name || List.exists (mentions name) args) row
-  | Ty_variadic t | Ty_spread t | Ty_assoc (t, _) | Ty_bind (_, t) -> mentions name t
+  | Ty_variadic t | Ty_spread t | Ty_assoc (t, _) | Ty_bind (_, t) | Ty_ref (_, t) | Ty_mut t ->
+    mentions name t
   | Ty_row row -> List.exists (fun (l, args) -> String.equal l name || List.exists (mentions name) args) row
 
 (* An effect is a trait written as its callers see it: its operations are

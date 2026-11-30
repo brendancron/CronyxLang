@@ -3,7 +3,7 @@ import "helpers";
 fn names(m: Module): String {
     match m {
         Module.File(_, declarations) => {
-            var out = "";
+            var mut out = "";
             for (d in declarations) { out = out + str(d.name) + " "; }
             return out;
         }

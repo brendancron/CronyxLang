@@ -7,7 +7,7 @@ fn c(): Int { print("c"); return 3; }
 fn add(x: Int, y: Int): Int { return x + y; }
 
 var cell = Cell { v: 0 };
-fn target(cell: Cell): Cell { print("target"); return cell; }
+fn target(cell: mut Cell): mut Cell { print("target"); return cell; }
 
 print(a() + b());
 print(add(a(), b()));
@@ -16,6 +16,6 @@ print([a(), b(), c()]);
 target(cell).v = a();
 print(cell.v);
 
-var xs = [0, 0];
+var mut xs = [0, 0];
 xs[a()] = b();
 print(xs[1]);

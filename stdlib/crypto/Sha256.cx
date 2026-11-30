@@ -26,7 +26,7 @@ import { encode } from "../encoding/Hex";
 
 /** The digest of the bytes. */
 fn sha256(data: Array<Byte>): Array<Byte> {
-    var hash = Sha256.new();
+    var mut hash = Sha256.new();
     hash.update(data);
     return hash.digest();
 }
@@ -43,13 +43,13 @@ type Sha256 {
 
 impl Sha256 {
     /** Nothing written yet. */
-    fn new(): Sha256 {
+    fn new(): mut Sha256 {
         var state = __initial();
         return Sha256 { state: state, pending: [], length: 0, finished: false };
     }
 
     /** Takes in more of the message. Panics once the digest has been asked for. */
-    fn update(self, data: Array<Byte>) {
+    fn update(mut self, data: Array<Byte>) {
         if (self.finished) { panic("a Sha256 was written to after its digest was taken"); }
         for (b in data) {
             self.pending.push(b);
@@ -62,19 +62,19 @@ impl Sha256 {
     }
 
     /** The 32-byte digest of everything written. */
-    fn digest(self): Array<Byte> {
+    fn digest(mut self): Array<Byte> {
         if (!self.finished) {
             var bits = self.length * 8;
             self.update([(128).to_byte()]);
             while (self.pending.len() != 56) { self.update([(0).to_byte()]); }
-            var tail: List<Byte> = [];
-            for (var shift = 56; shift >= 0; shift -= 8) { tail.push((bits >> shift).to_byte()); }
+            var mut tail: List<Byte> = [];
+            for (var mut shift = 56; shift >= 0; shift -= 8) { tail.push((bits >> shift).to_byte()); }
             self.update(tail.items[0:8]);
             self.finished = true;
         }
-        var out = Array(32, (0).to_byte());
-        for (var i = 0; i < 8; i += 1) {
-            for (var j = 0; j < 4; j += 1) {
+        var mut out = Array(32, (0).to_byte());
+        for (var mut i = 0; i < 8; i += 1) {
+            for (var mut j = 0; j < 4; j += 1) {
                 out[i * 4 + j] = (self.state[i] >> (24 - j * 8)).to_byte();
             }
         }
@@ -95,27 +95,27 @@ fn __word(n: Int): Int { return n & 4294967295; }
 
 fn __rotate(x: Int, n: Int): Int { return __word((x >> n) | (x << (32 - n))); }
 
-fn __block(state: Array<Int>, block: List<Byte>) {
+fn __block(state: mut Array<Int>, block: List<Byte>) {
     var rounds = __rounds();
-    var w = Array(64, 0);
-    for (var i = 0; i < 16; i += 1) {
+    var mut w = Array(64, 0);
+    for (var mut i = 0; i < 16; i += 1) {
         w[i] = (block[i * 4].to_int() << 24) | (block[i * 4 + 1].to_int() << 16)
             | (block[i * 4 + 2].to_int() << 8) | block[i * 4 + 3].to_int();
     }
-    for (var i = 16; i < 64; i += 1) {
+    for (var mut i = 16; i < 64; i += 1) {
         var s0 = __rotate(w[i - 15], 7) ^ __rotate(w[i - 15], 18) ^ (w[i - 15] >> 3);
         var s1 = __rotate(w[i - 2], 17) ^ __rotate(w[i - 2], 19) ^ (w[i - 2] >> 10);
         w[i] = __word(w[i - 16] + s0 + w[i - 7] + s1);
     }
-    var a = state[0];
-    var b = state[1];
-    var c = state[2];
-    var d = state[3];
-    var e = state[4];
-    var f = state[5];
-    var g = state[6];
-    var h = state[7];
-    for (var i = 0; i < 64; i += 1) {
+    var mut a = state[0];
+    var mut b = state[1];
+    var mut c = state[2];
+    var mut d = state[3];
+    var mut e = state[4];
+    var mut f = state[5];
+    var mut g = state[6];
+    var mut h = state[7];
+    for (var mut i = 0; i < 64; i += 1) {
         var s1 = __rotate(e, 6) ^ __rotate(e, 11) ^ __rotate(e, 25);
         var choose = (e & f) ^ (__word(~e) & g);
         var t1 = __word(h + s1 + choose + rounds[i] + w[i]);

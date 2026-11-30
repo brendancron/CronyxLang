@@ -39,9 +39,9 @@ fn __slice(text: String, start: Int, stop: Int): String {
 
 impl String {
     /** The string's characters, one per element. */
-    fn chars(self): Array<Char> {
-        var out = Array<Char>(self.len(), ' ');
-        var i = 0;
+    fn chars(self): mut Array<Char> {
+        var mut out = Array<Char>(self.len(), ' ');
+        var mut i = 0;
         while (i < self.len()) {
             out[i] = self[i];
             i = i + 1;
@@ -51,10 +51,10 @@ impl String {
 
     /** Whether the needle appears anywhere in the string. */
     fn contains(self, needle: String): Bool {
-        var start = 0;
+        var mut start = 0;
         while (start + needle.len() <= self.len()) {
-            var i = 0;
-            var same = true;
+            var mut i = 0;
+            var mut same = true;
             while (same && i < needle.len()) {
                 if (self[start + i] != needle[i]) {
                     same = false;
@@ -76,9 +76,9 @@ impl String {
      * separators give an empty one between them.
      */
     fn split(self, sep: Char): Array<String> {
-        var parts: List<String> = [];
-        var start = 0;
-        var i = 0;
+        var mut parts: List<String> = [];
+        var mut start = 0;
+        var mut i = 0;
         while (i < self.len()) {
             if (self[i] == sep) {
                 parts.push(__slice(self, start, i));
@@ -88,8 +88,8 @@ impl String {
         }
         parts.push(__slice(self, start, self.len()));
 
-        var out = Array<String>(parts.len(), "");
-        var j = 0;
+        var mut out = Array<String>(parts.len(), "");
+        var mut j = 0;
         while (j < parts.len()) {
             out[j] = parts[j];
             j = j + 1;
@@ -99,12 +99,12 @@ impl String {
 
     /** As `split`, with a whole string as the separator rather than a character. */
     fn split_str(self, sep: String): Array<String> {
-        var parts: List<String> = [];
+        var mut parts: List<String> = [];
         if (sep.len() == 0) {
             parts.push(self);
         } else {
-            var start = 0;
-            var i = 0;
+            var mut start = 0;
+            var mut i = 0;
             while (i + sep.len() <= self.len()) {
                 if (__slice(self, i, i + sep.len()) == sep) {
                     parts.push(__slice(self, start, i));
@@ -117,8 +117,8 @@ impl String {
             parts.push(__slice(self, start, self.len()));
         }
 
-        var out = Array<String>(parts.len(), "");
-        var j = 0;
+        var mut out = Array<String>(parts.len(), "");
+        var mut j = 0;
         while (j < parts.len()) {
             out[j] = parts[j];
             j = j + 1;
@@ -142,11 +142,11 @@ impl String {
 
     /** The string without leading or trailing whitespace. */
     fn trim(self): String {
-        var start = 0;
+        var mut start = 0;
         while (start < self.len() && __is_space(self[start])) {
             start = start + 1;
         }
-        var stop = self.len();
+        var mut stop = self.len();
         while (stop > start && __is_space(self[stop - 1])) {
             stop = stop - 1;
         }
@@ -165,7 +165,7 @@ impl String {
     /** The character offset of the first occurrence of the needle, or `-1` if there is none. */
     fn index_of(self, needle: String): Int {
         var last = self.len() - needle.len();
-        var at = 0;
+        var mut at = 0;
         while (at <= last) {
             if (__slice(self, at, at + needle.len()) == needle) { return at; }
             at = at + 1;
@@ -175,9 +175,9 @@ impl String {
     /** The string with every occurrence of the needle replaced. */
     fn replace(self, needle: String, replacement: String): String {
         if (needle.len() == 0) { return self; }
-        var parts: List<String> = [];
-        var kept = 0;
-        var at = 0;
+        var mut parts: List<String> = [];
+        var mut kept = 0;
+        var mut at = 0;
         while (at + needle.len() <= self.len()) {
             if (__slice(self, at, at + needle.len()) == needle) {
                 parts.push(__slice(self, kept, at));
@@ -193,15 +193,14 @@ impl String {
     }
 }
 
-// Slicing is indexing by a range, so it is the same operator over a different
-// index — and it copies, because a view would need to say how long it lives.
-impl Index<Range> for String {
+// A range copies, because a view would need to say how long it lives.
+impl Slice<Range> for String {
     type Output = String;
 
     /** The part of the string the range covers. */
-    fn get(self, r: Range): String {
+    fn slice(&self, r: Range): String {
         var bounds = __span(r, self.len());
-        return __slice(self, bounds.0, bounds.1);
+        return __slice(self.*, bounds.0, bounds.1);
     }
 }
 
@@ -211,9 +210,9 @@ impl Index<Range> for String {
  * Offsets outside the text are pulled back to it, so this never fails.
  */
 fn substring(text: String, start: Int, stop: Int): String {
-    var from = start;
+    var mut from = start;
     if (from < 0) { from = 0; }
-    var to = stop;
+    var mut to = stop;
     if (to > text.len()) { to = text.len(); }
     return __str_copy(text, from, to);
 }
@@ -225,8 +224,8 @@ fn index_of(text: String, needle: String): Int {
 
 /** The text written `times` times over. Empty for a count of zero or less. */
 fn repeat(text: String, times: Int): String {
-    var out = StringBuilder.new();
-    var done = 0;
+    var mut out = StringBuilder.new();
+    var mut done = 0;
     while (done < times) {
         out.append(text);
         done = done + 1;

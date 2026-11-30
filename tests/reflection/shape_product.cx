@@ -4,7 +4,7 @@ fn describe(shape: TypeShape): String {
     match shape {
         TypeShape.Scalar => { return "scalar"; }
         TypeShape.Product(name, _, fields) => {
-            var out = "product:";
+            var mut out = "product:";
             for (field in fields) { out = out + " " + str(field.name); }
             return out;
         }

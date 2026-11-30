@@ -4,20 +4,20 @@ trait Summable: Zero, Add<Self, Output = Self> {}
 type Meters { n: Int }
 impl Add<Meters> for Meters {
     type Output = Meters;
-    fn add(self, rhs: Meters): Meters { return Meters { n: self.n + rhs.n }; }
+    fn add(self, rhs: Meters): mut Meters { return Meters { n: self.n + rhs.n }; }
 }
 impl Add<Int> for Meters {
     type Output = Meters;
     fn add(self, rhs: Int): Meters { return Meters { n: self.n + rhs }; }
 }
-impl Zero for Meters { fn zero(): Meters { return Meters { n: 0 }; } }
+impl Zero for Meters { fn zero(): mut Meters { return Meters { n: 0 }; } }
 impl Summable for Meters {}
 
 impl Zero for Int { fn zero(): Int { return 0; } }
 impl Summable for Int {}
 
 fn total<T: Summable>(items: List<T>): T {
-    var sum = T.zero();
+    var mut sum = T.zero();
     for (x in items) { sum = sum + x; }
     return sum;
 }

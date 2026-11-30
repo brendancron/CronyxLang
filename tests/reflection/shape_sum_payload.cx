@@ -4,7 +4,7 @@ type Event { Started(Int, String), Failed(Reason), Batch(List<Int>), Done }
 match typeof(Event.Done).shape {
     TypeShape.Sum(name, _, variants) => {
         for (variant in variants) {
-            var carried = "";
+            var mut carried = "";
             for (p in variant.payload) { carried = carried + " " + p.text(); }
             print(str(variant.name) + " " + str(variant.arity) + ":" + carried);
         }

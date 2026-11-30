@@ -1,4 +1,4 @@
-var xs = [1, 2, 3];
+var mut xs = [1, 2, 3];
 xs[0] += 10;
 xs[1] -= 5;
 xs[2] *= 4;
@@ -10,7 +10,7 @@ xs[1]++;
 xs[0]--;
 print(xs);
 
-var calls = 0;
+var mut calls = 0;
 var at = (i: Int) => {
     calls++;
     return i;
@@ -20,11 +20,11 @@ xs[at(0)]++;
 print(xs);
 print(calls);
 
-var names: List<String> = ["a", "b"];
+var mut names: List<String> = ["a", "b"];
 names[1] += "!";
 print(names[1]);
 
-var grid = [[1, 2], [3, 4]];
+var mut grid = [[1, 2], [3, 4]];
 grid[1][0] += 30;
 grid[0][1]++;
 print(grid);
@@ -32,19 +32,19 @@ print(grid);
 type Point { x: Int, y: Int }
 type Shape { origin: Point, size: Int }
 
-var p = Point { x: 1, y: 2 };
+var mut p = Point { x: 1, y: 2 };
 p.x += 5;
 p.y *= 10;
 p.x++;
 print(str(p.x) + " " + str(p.y));
 
-var s = Shape { origin: Point { x: 0, y: 0 }, size: 1 };
+var mut s = Shape { origin: Point { x: 0, y: 0 }, size: 1 };
 s.origin.x += 7;
 s.origin.y--;
 s.size += s.origin.x;
 print(str(s.origin.x) + " " + str(s.origin.y) + " " + str(s.size));
 
-var built = 0;
+var mut built = 0;
 var fresh = () => {
     built++;
     return s;
@@ -52,7 +52,7 @@ var fresh = () => {
 fresh().origin.x += 1;
 print(str(s.origin.x) + " " + str(built));
 
-var shapes = [s];
+var mut shapes = [s];
 shapes[0].size *= 3;
 print(s.size);
 
@@ -61,26 +61,25 @@ type Ring { items: Array<Int>, head: Int }
 impl Index<Int> for Ring {
     type Output = Int;
 
-    fn get(self, at: Int): Int {
+    fn get(&self, at: Int): &Int {
         print("get " + str(at));
-        return self.items[(self.head + at) % self.items.len()];
+        return &self.items[(self.head + at) % self.items.len()];
     }
 }
 
-impl IndexSet<Int> for Ring {
-    fn set(self, at: Int, v: Int): Int {
-        print("set " + str(at));
-        self.items[(self.head + at) % self.items.len()] = v;
-        return v;
+impl IndexMut<Int> for Ring {
+    fn get_mut(&mut self, at: Int): &mut Int {
+        print("get_mut " + str(at));
+        return &mut self.items[(self.head + at) % self.items.len()];
     }
 }
 
-var r = Ring { items: [10, 20, 30], head: 1 };
+var mut r = Ring { items: [10, 20, 30], head: 1 };
 r[0] += 5;
 print(r.items);
 
 fn bump(n: Int): Int {
-    var local = [n];
+    var mut local = [n];
     local[0] += 1;
     return local[0] += 1;
 }

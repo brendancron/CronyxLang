@@ -107,6 +107,8 @@ let substitution ?(row = Fun.id) (bound : (string, Value.value) Hashtbl.t) =
          | _ -> Ast.Ty_name (named n))
       | Ast.Ty_assoc (owner, member) -> Ast.Ty_assoc (type_expr owner, member)
       | Ast.Ty_bind (bound, t) -> Ast.Ty_bind (bound, type_expr t)
+      | Ast.Ty_ref (mut, t) -> Ast.Ty_ref (mut, type_expr t)
+      | Ast.Ty_mut t -> Ast.Ty_mut (type_expr t)
       | Ast.Ty_app (n, args) -> Ast.Ty_app (named n, List.map type_expr args)
       | Ast.Ty_tuple items -> Ast.Ty_tuple (List.map type_expr items)
       | Ast.Ty_record fields ->
@@ -182,6 +184,7 @@ let substitution ?(row = Fun.id) (bound : (string, Value.value) Hashtbl.t) =
         | #Ast.compound as c -> (Ast.map_compound expr c :> Ast.expr_kind)
         | #Ast.indexing as i -> (Ast.map_indexing expr i :> Ast.expr_kind)
         | #Ast.tuple as t -> (Ast.map_tuple expr t :> Ast.expr_kind)
+        | #Ast.refs as t -> (Ast.map_refs expr t :> Ast.expr_kind)
         | #Ast.spread as sp -> (Ast.map_spread expr sp :> Ast.expr_kind)
         | #Ast.record as r -> (Ast.map_record expr r :> Ast.expr_kind)
         | #Ast.collection as c -> (Ast.map_collection expr c :> Ast.expr_kind)
@@ -722,6 +725,7 @@ let promote ~meta ~visible (s : Ast.stmt) : Ast.stmt * (string * Ast.expr) list 
       | #Ast.compound as c -> (Ast.map_compound expr c :> Ast.expr_kind)
       | #Ast.indexing as i -> (Ast.map_indexing expr i :> Ast.expr_kind)
       | #Ast.tuple as t -> (Ast.map_tuple expr t :> Ast.expr_kind)
+      | #Ast.refs as t -> (Ast.map_refs expr t :> Ast.expr_kind)
       | #Ast.spread as sp -> (Ast.map_spread expr sp :> Ast.expr_kind)
       | #Ast.record as r -> (Ast.map_record expr r :> Ast.expr_kind)
       | #Ast.nominal as n -> (Ast.map_nominal expr n :> Ast.expr_kind)
@@ -885,6 +889,7 @@ let lowering { table; codes; _ } ~visible ~returns =
         | #Ast.compound as c -> (Ast.map_compound expr c :> Ast.expr_kind)
         | #Ast.indexing as i -> (Ast.map_indexing expr i :> Ast.expr_kind)
         | #Ast.tuple as t -> (Ast.map_tuple expr t :> Ast.expr_kind)
+        | #Ast.refs as t -> (Ast.map_refs expr t :> Ast.expr_kind)
         | #Ast.spread as sp -> (Ast.map_spread expr sp :> Ast.expr_kind)
         | #Ast.record as r -> (Ast.map_record expr r :> Ast.expr_kind)
         | #Ast.nominal as n -> (Ast.map_nominal expr n :> Ast.expr_kind)
@@ -1133,6 +1138,12 @@ let rec texpr h scope (e : Ast.expr) : Ast.expr =
       | `Tuple items -> `Tuple (many items)
       | `Tuple_get (a, i) -> `Tuple_get (ex a, i)
       | `Spread a -> `Spread (ex a)
+      | `Ref (mut, ({ Ast.it = `Var name; _ } as a)) -> assigned name (`Ref (mut, ex a))
+      | `Ref (mut, a) -> `Ref (mut, ex a)
+      | `Deref a -> `Deref (ex a)
+      | `Deref_assign (a, v) ->
+        let a, v = two a v in
+        `Deref_assign (a, v)
       | `Record_lit fields -> `Record_lit (List.map (fun (l, v) -> l, ex v) fields)
       | `Field (a, label) -> `Field (ex a, label)
       | `Field_assign (a, label, v) ->
@@ -2021,9 +2032,10 @@ let rec names_in_expr (acc : S.t ref) (e : Ast.resolved_expr) =
   | `Assign (name, v) ->
     acc := S.add name !acc;
     go v
-  | `Unop (_, a) | `Tuple_get (a, _) | `Field (a, _) | `Array_len a | `Str_len a -> go a
+  | `Unop (_, a) | `Tuple_get (a, _) | `Field (a, _) | `Array_len a | `Str_len a | `Ref (_, a)
+  | `Deref a -> go a
   | `Binop (_, a, b) | `And (a, b) | `Or (a, b) | `Field_assign (a, _, b) | `Array_new (a, b)
-  | `Array_get (a, b) | `Str_get (a, b) ->
+  | `Array_get (a, b) | `Str_get (a, b) | `Deref_assign (a, b) ->
     go a;
     go b
   | `Array_set (a, b, c) ->
@@ -2945,6 +2957,8 @@ and renamed_type ?(reach = ignore) w (t : Ast.type_expr) : Ast.type_expr =
     | Ast.Ty_fn (ps, r, row) -> Ast.Ty_fn (List.map renamed ps, renamed r, row)
     | Ast.Ty_variadic t -> Ast.Ty_variadic (renamed t)
     | Ast.Ty_spread t -> Ast.Ty_spread (renamed t)
+    | Ast.Ty_ref (mut, t) -> Ast.Ty_ref (mut, renamed t)
+    | Ast.Ty_mut t -> Ast.Ty_mut (renamed t)
     | it -> it
   in
   { t with Ast.it }
@@ -3299,7 +3313,7 @@ let module_record w prefix shown =
       | Ast.A_float f -> "Float", Value.Float f
       | Ast.A_bool b -> "Bool", Value.Bool b
     in
-    Value.Variant (Some Core.attr_arg, label, [ "0", v ])
+    Value.Variant (Some Core.attr_arg, label, [ "0", ref v ])
   in
   (* Where the declaration itself starts, past any attribute above it. *)
   let rec unwrapped (s : Ast.stmt) =
@@ -3356,7 +3370,7 @@ let module_record w prefix shown =
   Value.Variant
     ( Some (Core.reflect "Module")
     , "File"
-    , [ "0", Value.Name shown; "1", Value.Array (Array.of_list listed) ] )
+    , [ "0", ref (Value.Name shown); "1", ref (Value.Array (Array.of_list listed)) ] )
 
 let () = module_hook := module_record
 
@@ -4110,6 +4124,7 @@ let monomorphized w (type_level : Ast.resolved_stmt list) (code : Ast.resolved_s
       | #Ast.ops as a -> (Ast.map_ops expr a :> Ast.resolved_expr_kind)
       | #Ast.logic as a -> (Ast.map_logic expr a :> Ast.resolved_expr_kind)
       | #Ast.tuple as a -> (Ast.map_tuple expr a :> Ast.resolved_expr_kind)
+      | #Ast.refs as a -> (Ast.map_refs expr a :> Ast.resolved_expr_kind)
       | #Ast.record as a -> (Ast.map_record expr a :> Ast.resolved_expr_kind)
       | #Ast.variant_lit as a -> (Ast.map_variant_lit expr a :> Ast.resolved_expr_kind)
       | `Dyn_call (receiver, name, t, args) -> `Dyn_call (expr receiver, name, ty t, List.map expr args)

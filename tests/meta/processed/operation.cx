@@ -13,7 +13,7 @@ fn describe(s: Stmt): String {
                 ExprKind.Call(f, _) => {
                     match operation_of(f) {
                         Option.Some(op) => {
-                            var mode = "returns";
+                            var mut mode = "returns";
                             if (op.takes_control) { mode = "takes control"; }
                             return expr_source(e) + ": " + str(op.label) + "." + str(op.name) + ", " + mode;
                         }

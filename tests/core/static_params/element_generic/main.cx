@@ -8,19 +8,19 @@ impl Add<Vec2> for Vec2 {
     }
 }
 
-fn accumulate<T>(xs: Array<T>) {
+fn accumulate<T>(xs: mut Array<T>) {
     xs[0] = xs[0] + xs[1];
 }
 
-var vs = [Vec2 { x: 1, y: 1 }, Vec2 { x: 2, y: 2 }];
+var mut vs = [Vec2 { x: 1, y: 1 }, Vec2 { x: 2, y: 2 }];
 accumulate(vs);
 print(str(vs[0].x) + " " + str(vs[0].y));
 
-var ns = [10, 20];
+var mut ns = [10, 20];
 accumulate(ns);
 print(ns[0]);
 
-var ws = ["a", "b"];
+var mut ws = ["a", "b"];
 accumulate(ws);
 print(ws[0]);
 

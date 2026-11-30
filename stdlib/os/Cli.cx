@@ -125,7 +125,7 @@ fn derive(shape: TypeShape) for Cli {
     match shape {
         TypeShape.Product(t, params, fields) => {
             var self_type = applied(t, params);
-            var options: List<Expr> = [];
+            var mut options: List<Expr> = [];
             for (f in fields) {
                 if (!skipped(f.attrs)) {
                     var key = key_of(f.name, f.attrs);

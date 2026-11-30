@@ -3,7 +3,7 @@ type Point { x: Int, y: Int }
 derive Eq for Point;
 
 fn count_matches<T: Eq>(items: Array<T>, want: T): Int {
-    var n = 0;
+    var mut n = 0;
     for (i in items) {
         if (i == want) {
             n = n + 1;

@@ -36,8 +36,8 @@ fn upper_bound<T: PartialOrd>(xs: List<T>, target: T): Int {
 
 /** The first position whose value the function does not accept. */
 fn partition_point<T, E>(xs: List<T>, accept: (T) -> <E> Bool): <E> Int {
-    var low = 0;
-    var high = xs.len();
+    var mut low = 0;
+    var mut high = xs.len();
     while (low < high) {
         var mid = low + (high - low) / 2;
         if (accept(xs[mid])) {

@@ -1,0 +1,6 @@
+type Account { balance: Int }
+
+fn rename(a: mut Account) { a.balance = 0; }
+
+var a = Account { balance: 10 };
+rename(a);

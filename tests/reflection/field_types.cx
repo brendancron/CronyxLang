@@ -12,7 +12,7 @@ type Box<T> { value: T, count: Int }
 fn show(shape: TypeShape) {
     match shape {
         TypeShape.Product(name, params, fields) => {
-            var written = "";
+            var mut written = "";
             for (p in params) { written = written + " " + str(p); }
             print(str(name) + " takes" + written + ":");
             for (f in fields) { print("  " + str(f.name) + ": " + f.ty.text()); }

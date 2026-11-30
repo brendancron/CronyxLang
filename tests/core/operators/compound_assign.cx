@@ -1,4 +1,4 @@
-var x = 5;
+var mut x = 5;
 x += 3;
 print(x);
 

@@ -1,0 +1,31 @@
+trait Choose { @ctl fn choose(options: Array<Int>): Int; }
+
+type Every<R> {}
+
+impl EffectHandler<Choose, R> for Every<R> {
+    fn choose(options: Array<Int>, resume: (Int) -> R): R {
+        var last = resume(options[0]);
+        for (var i = 1; i < options.len(); i += 1) {
+            last = resume(options[i]);
+        }
+        return last;
+    }
+}
+
+flat type Tally { n: Int }
+
+fn add(t: &mut Tally): <Choose> Unit {
+    t.n += choose([1, 2]);
+}
+
+var t = Tally { n: 0 };
+run<Unit> {
+    add(&mut t);
+} with Every;
+print(t.n);
+
+var ts: List<Tally> = [Tally { n: 0 }];
+run<Unit> {
+    ts[0].n += choose([10, 20]);
+} with Every;
+print(ts[0].n);

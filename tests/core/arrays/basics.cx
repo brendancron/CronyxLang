@@ -1,9 +1,9 @@
-var xs = [1, 2, 3];
+var mut xs = [1, 2, 3];
 xs[0] = 9;
 print(str(xs[0]) + " " + str(xs[2]));
 print(typeof(xs).name);
 
-var grid = [[1, 2], [3, 4]];
+var mut grid = [[1, 2], [3, 4]];
 grid[0][1] = 7;
 print(str(grid[0][1]) + " " + str(grid[1][0]));
 print(typeof(grid).name);

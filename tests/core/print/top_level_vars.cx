@@ -1,6 +1,6 @@
 /** Counted by `bump`. */
-var count = 0;
-var names: List<String> = ["a"];
+var mut count = 0;
+var mut names: List<String> = ["a"];
 var (left, right) = (1, 2);
 
 var bump = () => { count = count + 1; };

@@ -17,7 +17,7 @@ impl Speaker for Dog {
     }
 }
 
-var speaker: Speaker = Cat;
+var mut speaker: Speaker = Cat;
 print(speaker.speak());
 
 speaker = Dog;

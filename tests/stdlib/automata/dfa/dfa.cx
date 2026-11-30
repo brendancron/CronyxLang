@@ -2,7 +2,7 @@ import "std/algo/automata/Dfa";
 import "std/algo/automata/Nfa";
 
 // Test 1: accepts exactly [1]
-var dfa1 = Dfa.new(0);
+var mut dfa1 = Dfa.new(0);
 dfa1.add_state(1);
 dfa1.add_symbol(1);
 dfa1.add_transition(0, 1, 1);
@@ -13,7 +13,7 @@ print(dfa1.accepts([2]));      // false
 print(dfa1.accepts([1, 1]));   // false
 
 // Test 2: accepts sequence [1, 2, 3]
-var dfa2 = Dfa.new(0);
+var mut dfa2 = Dfa.new(0);
 dfa2.add_state(1);
 dfa2.add_state(2);
 dfa2.add_state(3);
@@ -31,7 +31,7 @@ print(dfa2.accepts([]));             // false
 print(dfa2.accepts([3, 2, 1]));    // false
 
 // Test 3: step — next state on hit, -1 on miss
-var dfa3 = Dfa.new(0);
+var mut dfa3 = Dfa.new(0);
 dfa3.add_state(1);
 dfa3.add_symbol(1);
 dfa3.add_transition(0, 1, 1);
@@ -39,7 +39,7 @@ print(dfa3.step(0, 1));    // 1
 print(dfa3.step(0, 99));   // -1
 
 // Test 4: multiple accept states
-var dfa4 = Dfa.new(0);
+var mut dfa4 = Dfa.new(0);
 dfa4.add_state(1);
 dfa4.add_state(2);
 dfa4.add_symbol(1);
@@ -54,7 +54,7 @@ print(dfa4.accepts([3]));   // false
 print(dfa4.accepts([]));     // false
 
 // Test 5: subset_construction — NFA accepting [1] or [2]
-var nfa5 = Nfa.new(0);
+var mut nfa5 = Nfa.new(0);
 nfa5.add_state(1);
 nfa5.add_state(2);
 nfa5.add_symbol(1);
@@ -71,7 +71,7 @@ print(dfa5.accepts([]));        // false
 print(dfa5.accepts([1, 2]));   // false
 
 // Test 6: subset_construction — NFA with epsilon transitions (0 -ε-> 1 -42-> 2)
-var nfa6 = Nfa.new(0);
+var mut nfa6 = Nfa.new(0);
 nfa6.add_state(1);
 nfa6.add_state(2);
 nfa6.add_symbol(42);

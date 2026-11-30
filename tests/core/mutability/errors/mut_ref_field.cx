@@ -1,0 +1,5 @@
+flat type Counter { n: Int }
+type Holder { at: &mut Counter }
+
+var c = Counter { n: 0 };
+var h = Holder { at: &c };

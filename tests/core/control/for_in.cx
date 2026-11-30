@@ -1,5 +1,5 @@
 var xs = [1, 2, 3];
-var total = 0;
+var mut total = 0;
 for (n in xs) {
     total = total + n;
 }
@@ -20,7 +20,7 @@ for (row in [[1, 2], [3]]) {
     }
 }
 
-var calls = 0;
+var mut calls = 0;
 var source = () => {
     calls = calls + 1;
     return [7, 8];

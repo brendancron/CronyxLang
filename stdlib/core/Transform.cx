@@ -153,17 +153,15 @@ fn effect_transform(body: List<Stmt>, value: Option<Expr>, bound: List<Name>, sh
     var typed = processed(ValuedBlock { stmts: body, value: value });
     var outward = __tx_outward(bound);
     if (outward.len() > 0) { return __tx_prompt(typed, bound, shell, outward); }
-    var answer = Option.Some(__tx_named("Unit"));
-    match typed.value {
-        Option.Some(v) => { answer = __tx_known(v.ty); }
-        _ => {}
-    }
+    var answer = match typed.value {
+        Option.Some(v) => __tx_known(v.ty),
+        _ => Option.Some(__tx_named("Unit")),
+    };
     var crossing = __tx_crossing(typed.stmts);
-    var leave: Option<Name> = Option.None;
-    match crossing {
-        Option.Some(_) => { leave = Option.Some(fresh("left")); }
-        _ => {}
-    }
+    var leave: Option<Name> = match crossing {
+        Option.Some(_) => Option.Some(fresh("left")),
+        _ => Option.None,
+    };
     var applied = __tx_applied(bound, shell);
     var cx = Cx {
         bound: applied, handlers: __tx_run_handlers(shell), answer: answer, ret: Option.None, breaks: Option.None, continues: Option.None,
@@ -173,13 +171,13 @@ fn effect_transform(body: List<Stmt>, value: Option<Expr>, bound: List<Name>, sh
     var transformed = __tx_expr_of(__tx_block(cx, typed.stmts, 0, (c: Cx) => { return __tx_finish(c, 0, typed.value); }));
     match shell.kind {
         ExprKind.Run(ty, _, clauses) => {
-            var run_body = ValuedBlock { stmts: [], value: Option.Some(transformed) };
-            var handlers = __tx_discontinuing(clauses, answer);
+            var mut run_body = ValuedBlock { stmts: [], value: Option.Some(transformed) };
+            var mut handlers = __tx_discontinuing(clauses, answer);
             match crossing {
                 Option.Some(at) => {
                     match leave {
                         Option.Some(left) => {
-                            var r = __tx_left_run(left, at, transformed);
+                            var mut r = __tx_left_run(left, at, transformed);
                             run_body = r.body;
                             handlers = __tx_cons_clause(r.flag, __tx_cons_clause(r.set, __tx_stopping(handlers, left, false)));
                         }
@@ -196,6 +194,22 @@ fn effect_transform(body: List<Stmt>, value: Option<Expr>, bound: List<Name>, sh
     return compile_error(shell.span, "A run's handlers come as a run.");
 }
 
+/** The entry for `n` in the row of the function type `ty`, or `n` with no arguments. */
+fn __tx_applied_in(ty: Option<TypeExpr>, n: Name): Applied {
+    match ty {
+        Option.Some(t) => {
+            match t.kind {
+                TypeKind.Function(_, _, row) => {
+                    for (a in row) { if (n == a.name) { return a; } }
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    return Applied { name: n, args: [] };
+}
+
 /**
  * A function value whose type takes control of `taken`, wherever it is
  * written: after its own parameters it takes the handler of each, then its
@@ -209,24 +223,10 @@ fn effect_lambda(lambda: Expr, taken: List<Name>): Expr {
         Option.Some(l) => {
             match l.kind {
                 ExprKind.Lambda(params, _, body) => {
-                    var labels: List<Name> = [];
+                    var mut labels: List<Name> = [];
                     for (n in taken) { labels = __tx_sorted_in(labels, n); }
-                    var bound: List<Applied> = [];
-                    for (n in labels) {
-                        var found = Applied { name: n, args: [] };
-                        match l.ty {
-                            Option.Some(t) => {
-                                match t.kind {
-                                    TypeKind.Function(_, _, row) => {
-                                        for (a in row) { if (n == a.name) { found = a; } }
-                                    }
-                                    _ => {}
-                                }
-                            }
-                            _ => {}
-                        }
-                        bound.push(found);
-                    }
+                    var mut bound: List<Applied> = [];
+                    for (n in labels) { bound.push(__tx_applied_in(l.ty, n)); }
                     var k = fresh("k");
                     var u = fresh("u");
                     var cx = Cx {
@@ -239,15 +239,15 @@ fn effect_lambda(lambda: Expr, taken: List<Name>): Expr {
                         return __tx_unwind(c, 0, () => { return __tx_tail([], __tx_call(Expr.of(ExprKind.Var(k)), [Expr.of(ExprKind.Unit)])); });
                     };
                     var made = __tx_body(__tx_block(cx, body, 0, finish));
-                    var ps: List<Param> = [];
+                    var mut ps: List<Param> = [];
                     for (p in params) { ps.push(p); }
                     for (n in labels) { ps.push(Param { name: handler_param(n), ty: Option.None, implicit: false }); }
                     ps.push(Param { name: k, ty: Option.None, implicit: false });
                     ps.push(Param { name: u, ty: Option.None, implicit: false });
-                    var written: List<Applied> = [];
+                    var mut written: List<Applied> = [];
                     for (a in bound) { written.push(a); }
                     for (a in __tx_open_row_of(l.ty)) {
-                        var known = false;
+                        var mut known = false;
                         for (b in bound) { if (b.name == a.name) { known = true; } }
                         if (!known) { written.push(a); }
                     }
@@ -275,9 +275,9 @@ fn effect_lambda(lambda: Expr, taken: List<Name>): Expr {
  * bind, and what its methods perform, which stand outside it.
  */
 fn __tx_outward(bound: List<Name>): List<Applied> {
-    var out: List<Applied> = [];
+    var mut out: List<Applied> = [];
     for (a in processed_row()) {
-        var own = false;
+        var mut own = false;
         for (b in bound) { if (b == a.name) { own = true; } }
         if (!own) { out = __tx_outward_add(out, a); }
     }
@@ -285,15 +285,15 @@ fn __tx_outward(bound: List<Name>): List<Applied> {
     return out;
 }
 
-fn __tx_outward_add(out: List<Applied>, a: Applied): List<Applied> {
+fn __tx_outward_add(out: mut List<Applied>, a: Applied): mut List<Applied> {
     for (o in out) { if (o.name == a.name) { return out; } }
     if (!controls(a.name)) { return out; }
     return __tx_sorted_applied(out, a);
 }
 
-fn __tx_sorted_applied(xs: List<Applied>, x: Applied): List<Applied> {
-    var out: List<Applied> = [];
-    var placed = false;
+fn __tx_sorted_applied(xs: List<Applied>, x: Applied): mut List<Applied> {
+    var mut out: List<Applied> = [];
+    var mut placed = false;
     for (a in xs) {
         if (!placed && str(x.name) < str(a.name)) {
             out.push(x);
@@ -306,7 +306,7 @@ fn __tx_sorted_applied(xs: List<Applied>, x: Applied): List<Applied> {
 }
 
 fn __tx_names_of(xs: List<Applied>): List<Name> {
-    var out: List<Name> = [];
+    var mut out: List<Name> = [];
     for (a in xs) { out.push(a.name); }
     return out;
 }
@@ -325,11 +325,10 @@ fn __tx_names_of(xs: List<Applied>): List<Name> {
  */
 fn __tx_prompt(typed: ValuedBlock, bound: List<Name>, shell: Expr, outward: List<Applied>): Expr {
     var crossing = __tx_crossing(typed.stmts);
-    var leave: Option<Name> = Option.None;
-    match crossing {
-        Option.Some(_) => { leave = Option.Some(fresh("left")); }
-        _ => {}
-    }
+    var leave: Option<Name> = match crossing {
+        Option.Some(_) => Option.Some(fresh("left")),
+        _ => Option.None,
+    };
     match shell.kind {
         ExprKind.Run(ty, _, clauses) => {
             var answer = fresh("answer");
@@ -337,31 +336,28 @@ fn __tx_prompt(typed: ValuedBlock, bound: List<Name>, shell: Expr, outward: List
             var unwound = fresh("unwind");
             var after_u = fresh("u");
             var outer = __tx_names_of(outward);
-            var made: List<Stmt> = [
+            var mut made: List<Stmt> = [
                 Stmt.of(StmtKind.Let(answer, Option.None, Option.Some(__tx_var(after)))),
                 Stmt.of(StmtKind.Let(unwound, Option.None, Option.Some(__tx_var(after_u))))
             ];
-            var handlers: List<Handing> = [];
-            var arms = clauses;
-            match crossing {
-                Option.Some(at) => {
-                    match leave {
-                        Option.Some(left) => {
-                            var flagged = __tx_left_run(left, at, Expr.of(ExprKind.Unit));
-                            arms = __tx_cons_clause(flagged.flag, __tx_cons_clause(flagged.set, __tx_stopping(arms, left, true)));
-                        }
-                        _ => {}
+            var mut handlers: List<Handing> = [];
+            var arms = match crossing {
+                Option.Some(at) => match leave {
+                    Option.Some(left) => {
+                        var flagged = __tx_left_run(left, at, Expr.of(ExprKind.Unit));
+                        __tx_cons_clause(flagged.flag, __tx_cons_clause(flagged.set, __tx_stopping(clauses, left, true)))
                     }
-                }
-                _ => {}
-            }
+                    _ => clauses,
+                },
+                _ => clauses,
+            };
             for (m in __tx_prompt_methods(arms, bound, outward, answer, unwound, shell.span)) {
                 made.push(m.decl);
                 handlers.push(Handing { label: m.label, handler: __tx_var(m.name) });
             }
             // An effect the run binds is its own in its body, though its methods perform it outward.
             for (l in outer) {
-                var own = false;
+                var mut own = false;
                 for (b in bound) { if (b == l) { own = true; } }
                 if (!own) {
                     var w = fresh("hv");
@@ -369,7 +365,7 @@ fn __tx_prompt(typed: ValuedBlock, bound: List<Name>, shell: Expr, outward: List
                     handlers.push(Handing { label: l, handler: __tx_var(w) });
                 }
             }
-            var all = __tx_applied(bound, shell);
+            var mut all = __tx_applied(bound, shell);
             for (a in outward) { all.push(a); }
             var cx = Cx {
                 bound: all, handlers: handlers, answer: Option.None, ret: Option.Some(answer), breaks: Option.None, continues: Option.None,
@@ -388,18 +384,18 @@ fn __tx_prompt(typed: ValuedBlock, bound: List<Name>, shell: Expr, outward: List
                 }
             };
             for (st in __tx_body(__tx_block(cx, typed.stmts, 0, finish))) { made.push(st); }
-            var params: List<Param> = [];
+            var mut params: List<Param> = [];
             for (l in outer) { params.push(Param { name: handler_param(l), ty: Option.None, implicit: false }); }
             params.push(Param { name: after, ty: Option.None, implicit: false });
             params.push(Param { name: after_u, ty: Option.None, implicit: false });
             var prompt = Expr.of(ExprKind.Lambda(params, __tx_made_sg(outward, true), made));
-            var run_body = ValuedBlock { stmts: [], value: Option.Some(__tx_call(prompt, [])) };
-            var kept = __tx_unmarked_clauses(clauses, bound);
+            var mut run_body = ValuedBlock { stmts: [], value: Option.Some(__tx_call(prompt, [])) };
+            var mut kept = __tx_unmarked_clauses(clauses, bound);
             match crossing {
                 Option.Some(at) => {
                     match leave {
                         Option.Some(left) => {
-                            var r = __tx_left_run(left, at, __tx_call(prompt, []));
+                            var mut r = __tx_left_run(left, at, __tx_call(prompt, []));
                             run_body = r.body;
                             kept = __tx_cons_clause(r.flag, __tx_cons_clause(r.set, kept));
                         }
@@ -420,12 +416,12 @@ fn __tx_prompt(typed: ValuedBlock, bound: List<Name>, shell: Expr, outward: List
  * body: what is left is what an operation taking no control reaches, or no
  * value where that is nothing.
  */
-fn __tx_unmarked_clauses(clauses: List<HandlerClause>, bound: List<Name>): List<HandlerClause> {
-    var out: List<HandlerClause> = [];
+fn __tx_unmarked_clauses(clauses: List<HandlerClause>, bound: List<Name>): mut List<HandlerClause> {
+    var mut out: List<HandlerClause> = [];
     for (c in clauses) {
         match c {
             HandlerClause.Bound(label, h, value) => {
-                var own = false;
+                var mut own = false;
                 for (b in bound) { if (b == label) { own = true; } }
                 var kept = __tx_unmarked_value(label, value);
                 if (own) { out.push(HandlerClause.Bound(label, h, kept)); } else { out.push(c); }
@@ -445,13 +441,12 @@ fn __tx_unmarked_value(label: Name, value: Option<Stmt>): Option<Stmt> {
                         Option.Some(record) => {
                             match record.kind {
                                 ExprKind.Record(fields) => {
-                                    var kept: List<FieldInit> = [];
+                                    var mut kept: List<FieldInit> = [];
                                     for (f in fields) {
-                                        var control = false;
-                                        match operation_in(label, f.name) {
-                                            Option.Some(op) => { control = op.takes_control; }
-                                            _ => {}
-                                        }
+                                        var control = match operation_in(label, f.name) {
+                                            Option.Some(op) => op.takes_control,
+                                            _ => false,
+                                        };
                                         if (!control) { kept.push(f); }
                                     }
                                     if (kept.len() == 0) { return Option.None; }
@@ -478,10 +473,10 @@ fn __tx_unmarked_value(label: Name, value: Option<Stmt>): Option<Stmt> {
  * what the function value taking control around it does.
  */
 fn __tx_made_sg(row: List<Applied>, plain: Bool): Signature {
-    var written: List<Applied> = [];
+    var mut written: List<Applied> = [];
     for (a in row) { written.push(a); }
     written.push(Applied { name: open_row(), args: [] });
-    var marks = [StaticParam { name: handed_marker(), ty: Option.None, pack: false }];
+    var mut marks = [StaticParam { name: handed_marker(), ty: Option.None, pack: false }];
     if (plain) { marks.push(StaticParam { name: plain_marker(), ty: Option.None, pack: false }); }
     return Signature { ret: Option.None, row: Option.Some(written), static_params: marks, inline: false };
 }
@@ -525,14 +520,14 @@ fn __tx_is_cps(sg: Signature): Bool {
 
 fn __tx_var(n: Name): Expr { return Expr.of(ExprKind.Var(n)); }
 
-fn __tx_params(names: List<Name>): List<Param> {
-    var out: List<Param> = [];
+fn __tx_params(names: List<Name>): mut List<Param> {
+    var mut out: List<Param> = [];
     for (n in names) { out.push(Param { name: n, ty: Option.None, implicit: false }); }
     return out;
 }
 
-fn __tx_args(names: List<Name>): List<Expr> {
-    var out: List<Expr> = [];
+fn __tx_args(names: List<Name>): mut List<Expr> {
+    var mut out: List<Expr> = [];
     for (n in names) { out.push(__tx_var(n)); }
     return out;
 }
@@ -544,10 +539,10 @@ fn __tx_args(names: List<Name>): List<Expr> {
  */
 fn __tx_wrapped(label: Name, answer: Name, unwound: Name): Expr {
     var h = __tx_var(handler_param(label));
-    var fields: List<FieldInit> = [];
+    var mut fields: List<FieldInit> = [];
     for (op in operations(label)) {
-        var names: List<Name> = [];
-        for (var i = 0; i < op.arity; i += 1) { names.push(fresh("a")); }
+        var mut names: List<Name> = [];
+        for (var mut i = 0; i < op.arity; i += 1) { names.push(fresh("a")); }
         var method = Expr.of(ExprKind.Field(h, op.name));
         if (op.takes_control && op.aborts) {
             var at = fresh("at");
@@ -559,7 +554,7 @@ fn __tx_wrapped(label: Name, answer: Name, unwound: Name): Expr {
                 Stmt.of(StmtKind.Expression(Expr.of(ExprKind.Assign(unwound, __tx_var(saved_u))))),
                 Stmt.of(StmtKind.Return(Option.Some(__tx_call(__tx_var(u), [__tx_var(then), __tx_deeper(depth)]))))
             ]);
-            var ps = __tx_params(names);
+            var mut ps = __tx_params(names);
             ps.push(Param { name: at, ty: Option.None, implicit: false });
             ps.push(Param { name: u, ty: Option.None, implicit: false });
             var handed = __tx_snoc(__tx_snoc(__tx_args(names), __tx_var(at)), unwinding);
@@ -577,20 +572,20 @@ fn __tx_wrapped(label: Name, answer: Name, unwound: Name): Expr {
                 Stmt.of(StmtKind.Expression(Expr.of(ExprKind.Assign(answer, __tx_var(saved))))),
                 Stmt.of(StmtKind.Expression(Expr.of(ExprKind.Assign(unwound, __tx_var(saved_u)))))
             ];
-            var resumed_body: List<Stmt> = [];
+            var mut resumed_body: List<Stmt> = [];
             for (st in put_back) { resumed_body.push(st); }
             resumed_body.push(__tx_return_call(__tx_var(k), __tx_var(x)));
             var resumed = __tx_lambda(__tx_params([x]), resumed_body);
             var then = fresh("then");
             var depth = fresh("d");
-            var unwound_body: List<Stmt> = [];
+            var mut unwound_body: List<Stmt> = [];
             for (st in put_back) { unwound_body.push(st); }
             unwound_body.push(Stmt.of(StmtKind.Return(Option.Some(__tx_call(__tx_var(u), [__tx_var(then), __tx_deeper(depth)])))));
             var unwinding = __tx_lambda([Param { name: then, ty: Option.None, implicit: false }, __tx_depth_param(depth)], unwound_body);
-            var ps = __tx_params(names);
+            var mut ps = __tx_params(names);
             ps.push(Param { name: k, ty: Option.None, implicit: false });
             ps.push(Param { name: u, ty: Option.None, implicit: false });
-            var handed = __tx_snoc(__tx_args(names), resumed);
+            var mut handed = __tx_snoc(__tx_args(names), resumed);
             handed.push(unwinding);
             var body = [
                 Stmt.of(StmtKind.Let(saved, Option.None, Option.Some(__tx_var(answer)))),
@@ -619,21 +614,18 @@ type PromptMethods {
  */
 fn __tx_prompt_methods(clauses: List<HandlerClause>, bound: List<Name>, outward: List<Applied>, answer: Name, unwound: Name, span: Span): List<PromptMethods> {
     var typed = processed(ValuedBlock { stmts: [], value: Option.Some(Expr.of(ExprKind.Run(Option.None, ValuedBlock { stmts: [], value: Option.None }, clauses))) });
-    var checked = clauses;
-    match typed.value {
-        Option.Some(r) => {
-            match r.kind {
-                ExprKind.Run(_, _, cs) => { checked = cs; }
-                _ => {}
-            }
-        }
-        _ => {}
-    }
-    var out: List<PromptMethods> = [];
+    var checked = match typed.value {
+        Option.Some(r) => match r.kind {
+            ExprKind.Run(_, _, cs) => cs,
+            _ => clauses,
+        },
+        _ => clauses,
+    };
+    var mut out: List<PromptMethods> = [];
     for (c in checked) {
         match c {
             HandlerClause.Bound(label, handler, value) => {
-                var own = false;
+                var mut own = false;
                 for (b in bound) { if (b == label) { own = true; } }
                 match value {
                     Option.Some(st) => {
@@ -644,7 +636,7 @@ fn __tx_prompt_methods(clauses: List<HandlerClause>, bound: List<Name>, outward:
                                         match record.kind {
                                             ExprKind.Record(fields) => {
                                                 if (own) {
-                                                    var made: List<FieldInit> = [];
+                                                    var mut made: List<FieldInit> = [];
                                                     for (f in fields) { made.push(FieldInit { name: f.name, value: __tx_prompt_method(label, handler, hv, f, outward, answer, unwound, span) }); }
                                                     var name = fresh("hv");
                                                     var open = Option.Some(TypeExpr.of(TypeKind.Named(open_type())));
@@ -669,6 +661,21 @@ fn __tx_prompt_methods(clauses: List<HandlerClause>, bound: List<Name>, outward:
     return out;
 }
 
+/** The arm as written, or the named handler's method where the arm only calls an operation; false where it has none. */
+fn __tx_arm_or_named(handler: Name, name: Name, params: List<Param>, body: List<Stmt>): (List<Param>, List<Stmt>, Bool) {
+    if (!__tx_calls_operation(body)) { return (params, body, true); }
+    match named_method(handler, name) {
+        Option.Some(d) => {
+            match d.kind {
+                DeclKind.Fn(fd) => { return (fd.params, fd.body, true); }
+                _ => { return (params, body, true); }
+            }
+        }
+        _ => { return (params, body, false); }
+    }
+    return (params, body, false);
+}
+
 /**
  * One method of the run's own handler. One that takes no control calls the
  * run's value. One that does reads where the run's answer goes, and what
@@ -680,8 +687,8 @@ fn __tx_prompt_methods(clauses: List<HandlerClause>, bound: List<Name>, outward:
  * continuation.
  */
 fn __tx_prompt_method(label: Name, handler: Name, hv: Name, f: FieldInit, outward: List<Applied>, answer: Name, unwound: Name, span: Span): Expr {
-    var control = false;
-    var aborts = false;
+    var mut control = false;
+    var mut aborts = false;
     match operation_in(label, f.name) {
         Option.Some(op) => {
             control = op.takes_control;
@@ -690,28 +697,18 @@ fn __tx_prompt_method(label: Name, handler: Name, hv: Name, f: FieldInit, outwar
         _ => {}
     }
     match f.value.kind {
-        ExprKind.Lambda(params, _, body) => {
+        ExprKind.Lambda(written_params, _, written_body) => {
             if (!control) {
-                var names: List<Name> = [];
-                for (p in params) { names.push(fresh("a")); }
+                var mut names: List<Name> = [];
+                for (p in written_params) { names.push(fresh("a")); }
                 var method = Expr.of(ExprKind.Field(__tx_var(hv), f.name));
                 return __tx_lambda(__tx_params(names), [Stmt.of(StmtKind.Return(Option.Some(__tx_call(method, __tx_args(names)))))]);
             }
-            if (__tx_calls_operation(body)) {
-                match named_method(handler, f.name) {
-                    Option.Some(d) => {
-                        match d.kind {
-                            DeclKind.Fn(fd) => {
-                                params = fd.params;
-                                body = fd.body;
-                            }
-                            _ => {}
-                        }
-                    }
-                    _ => { return compile_error(span, "The named handler of '" + str(label) + "' has no method '" + str(f.name) + "' to make taking control outward."); }
-                }
+            var (params, body, found) = __tx_arm_or_named(handler, f.name, written_params, written_body);
+            if (!found) {
+                return compile_error(span, "The named handler of '" + str(label) + "' has no method '" + str(f.name) + "' to make taking control outward.");
             }
-            var own = params.len();
+            var mut own = params.len();
             if (!aborts) { own = params.len() - 1; }
             var given = fresh("k");
             var given_at = fresh("at");
@@ -719,18 +716,18 @@ fn __tx_prompt_method(label: Name, handler: Name, hv: Name, f: FieldInit, outwar
             var entered = fresh("answer");
             var entered_u = fresh("unwind");
             var outer = __tx_names_of(outward);
-            var made = [
+            var mut made = [
                 Stmt.of(StmtKind.Let(entered, Option.None, Option.Some(__tx_var(answer)))),
                 Stmt.of(StmtKind.Let(entered_u, Option.None, Option.Some(__tx_var(unwound))))
             ];
-            var resumes: List<Name> = [];
-            var unwinds: List<Name> = [];
+            var mut resumes: List<Name> = [];
+            var mut unwinds: List<Name> = [];
             if (!aborts) {
                 var resume = params[params.len() - 1].name;
                 var x = fresh("x");
                 var then = fresh("k");
                 var then_u = fresh("u");
-                var cps_params = __tx_params([x]);
+                var mut cps_params = __tx_params([x]);
                 for (l in outer) { cps_params.push(Param { name: handler_param(l), ty: Option.None, implicit: false }); }
                 cps_params.push(Param { name: then, ty: Option.None, implicit: false });
                 cps_params.push(Param { name: then_u, ty: Option.None, implicit: false });
@@ -744,11 +741,11 @@ fn __tx_prompt_method(label: Name, handler: Name, hv: Name, f: FieldInit, outwar
                 unwinds.push(given_u);
                 // A function value made in the arm is split on its own, away
                 // from the arm, so its `discontinue` is rewritten here.
-                var closures: List<Stmt> = [];
+                var mut closures: List<Stmt> = [];
                 for (st in body) { closures.push(__tx_discontinued_closures(st, resume, given_u)); }
                 body = closures;
             }
-            var handlers: List<Handing> = [];
+            var mut handlers: List<Handing> = [];
             for (l in outer) { handlers.push(Handing { label: l, handler: __tx_var(handler_param(l)) }); }
             var cx = Cx {
                 bound: outward, handlers: handlers, answer: Option.None, ret: Option.Some(entered), breaks: Option.None, continues: Option.None,
@@ -766,8 +763,8 @@ fn __tx_prompt_method(label: Name, handler: Name, hv: Name, f: FieldInit, outwar
             } else {
                 for (st in split) { made.push(st); }
             }
-            var ps: List<Param> = [];
-            for (var i = 0; i < own; i += 1) { ps.push(__tx_typed_param(params[i], f.value.ty, i)); }
+            var mut ps: List<Param> = [];
+            for (var mut i = 0; i < own; i += 1) { ps.push(__tx_typed_param(params[i], f.value.ty, i)); }
             if (aborts) {
                 ps.push(Param { name: given_at, ty: Option.Some(__tx_named("Span")), implicit: false });
             } else {
@@ -881,17 +878,14 @@ fn __tx_crossing_stmt(s: Stmt): Option<Stmt> {
  * it, is returned from the function the run stands in. A bound run's body is
  * not a function of its own, so the `return` there is that function's.
  */
-fn __tx_left_run(left: Name, crossing: Stmt, transformed: Expr): Left {
-    var held: Option<TypeExpr> = Option.Some(__tx_named("Unit"));
-    match crossing.kind {
-        StmtKind.Return(value) => {
-            match value {
-                Option.Some(v) => { held = v.ty; }
-                _ => {}
-            }
-        }
-        _ => {}
-    }
+fn __tx_left_run(left: Name, crossing: Stmt, transformed: Expr): mut Left {
+    var held = match crossing.kind {
+        StmtKind.Return(value) => match value {
+            Option.Some(v) => v.ty,
+            _ => Option.Some(__tx_named("Unit")),
+        },
+        _ => Option.Some(__tx_named("Unit")),
+    };
     var decl = Stmt.of(StmtKind.Let(left, held, Option.Some(__tx_unanswered())));
     var set = __tx_set_flag(left);
     var set_decl = Stmt.of(StmtKind.Let(set, Option.Some(__tx_named("Bool")), Option.Some(Expr.of(ExprKind.Bool(false)))));
@@ -905,7 +899,7 @@ fn __tx_left_run(left: Name, crossing: Stmt, transformed: Expr): Left {
 }
 
 /** What stands for the run's answer once a `return` has left through it, which nothing reads. */
-fn __tx_unanswered(): Expr { return __tx_call(Expr.of(ExprKind.Var("__unanswered".as_name())), []); }
+fn __tx_unanswered(): mut Expr { return __tx_call(Expr.of(ExprKind.Var("__unanswered".as_name())), []); }
 
 /** Whether the flag holds what a `return` left in it. */
 fn __tx_holds(left: Name): Expr { return __tx_var(__tx_set_flag(left)); }
@@ -927,7 +921,7 @@ fn __tx_leaving(cx: Cx, left: Name, v: Expr): Tail {
         Stmt.of(StmtKind.Expression(Expr.of(ExprKind.Assign(left, v)))),
         Stmt.of(StmtKind.Expression(Expr.of(ExprKind.Assign(__tx_set_flag(left), Expr.of(ExprKind.Bool(true))))))
     ];
-    var none = __tx_unanswered();
+    var mut none = __tx_unanswered();
     match cx.ret {
         // A prompt answers through what follows the run, which tests the flag.
         Option.Some(answer) => { none = __tx_call(Expr.of(ExprKind.Var(answer)), [none]); }
@@ -938,7 +932,7 @@ fn __tx_leaving(cx: Cx, left: Name, v: Expr): Tail {
 
 /** The run's methods, each stopping once its continuation comes back with the flag set. */
 fn __tx_stopping(clauses: List<HandlerClause>, left: Name, written: Bool): List<HandlerClause> {
-    var out: List<HandlerClause> = [];
+    var mut out: List<HandlerClause> = [];
     for (c in clauses) {
         match c {
             HandlerClause.Bound(label, h, value) => {
@@ -950,7 +944,7 @@ fn __tx_stopping(clauses: List<HandlerClause>, left: Name, written: Bool): List<
                                     Option.Some(record) => {
                                         match record.kind {
                                             ExprKind.Record(fields) => {
-                                                var methods: List<FieldInit> = [];
+                                                var mut methods: List<FieldInit> = [];
                                                 for (f in fields) {
                                                     methods.push(FieldInit { name: f.name, value: __tx_stopping_method(label, f.name, f.value, left, written) });
                                                 }
@@ -983,7 +977,7 @@ fn __tx_stopping_method(label: Name, method: Name, m: Expr, left: Name, written:
         }
         _ => { return m; }
     }
-    var last = 1;
+    var mut last = 1;
     if (!written) { last = 2; }
     match m.kind {
         ExprKind.Lambda(params, sg, body) => {
@@ -997,17 +991,16 @@ fn __tx_stopping_method(label: Name, method: Name, m: Expr, left: Name, written:
 
 /** Statements of an arm, each that resumes followed by the test of the flag. */
 fn __tx_stopped(ss: List<Stmt>, k: Name, left: Name): List<Stmt> {
-    var out: List<Stmt> = [];
+    var mut out: List<Stmt> = [];
     for (s in ss) {
         match s.kind {
             StmtKind.Return(_) => { out.push(s); }
             StmtKind.Block(inner) => { out.push(__tx_restmt(s, StmtKind.Block(__tx_stopped(inner, k, left)))); }
             StmtKind.If(c, t, e) => {
-                var otherwise: Option<Stmt> = Option.None;
-                match e {
-                    Option.Some(x) => { otherwise = Option.Some(__tx_block_stmt(__tx_stopped([x], k, left))); }
-                    _ => {}
-                }
+                var otherwise: Option<Stmt> = match e {
+                    Option.Some(x) => Option.Some(__tx_block_stmt(__tx_stopped([x], k, left))),
+                    _ => Option.None,
+                };
                 out.push(__tx_restmt(s, StmtKind.If(c, __tx_block_stmt(__tx_stopped([t], k, left)), otherwise)));
             }
             StmtKind.While(c, b) => { out.push(__tx_restmt(s, StmtKind.While(c, __tx_block_stmt(__tx_stopped([b], k, left))))); }
@@ -1025,8 +1018,8 @@ fn __tx_stop_test(left: Name): Stmt {
     return Stmt.of(StmtKind.If(__tx_holds(left), __tx_block_stmt([Stmt.of(StmtKind.Return(Option.Some(__tx_unanswered())))]), Option.None));
 }
 
-fn __tx_cons_clause(c: HandlerClause, cs: List<HandlerClause>): List<HandlerClause> {
-    var out = [c];
+fn __tx_cons_clause(c: HandlerClause, cs: List<HandlerClause>): mut List<HandlerClause> {
+    var mut out = [c];
     for (x in cs) { out.push(x); }
     return out;
 }
@@ -1034,10 +1027,10 @@ fn __tx_cons_clause(c: HandlerClause, cs: List<HandlerClause>): List<HandlerClau
 // ---- contexts ----
 
 /** Each effect the run binds, at the arguments its clause binds it at. */
-fn __tx_applied(bound: List<Name>, shell: Expr): List<Applied> {
-    var out: List<Applied> = [];
+fn __tx_applied(bound: List<Name>, shell: Expr): mut List<Applied> {
+    var mut out: List<Applied> = [];
     for (label in bound) {
-        var args: List<TypeExpr> = [];
+        var mut args: List<TypeExpr> = [];
         match shell.kind {
             ExprKind.Run(_, _, clauses) => {
                 for (c in clauses) {
@@ -1056,7 +1049,7 @@ fn __tx_applied(bound: List<Name>, shell: Expr): List<Applied> {
 
 /** Each effect the run binds, and the value of its handler where the run stands. */
 fn __tx_run_handlers(shell: Expr): List<Handing> {
-    var out: List<Handing> = [];
+    var mut out: List<Handing> = [];
     match shell.kind {
         ExprKind.Run(_, _, clauses) => {
             for (c in clauses) {
@@ -1088,8 +1081,8 @@ fn __tx_handler(cx: Cx, label: Name): Option<Expr> {
 }
 
 /** Handlers a function takes control through, one per effect, each its own parameter. */
-fn __tx_own_handlers(labels: List<Name>): List<Handing> {
-    var out: List<Handing> = [];
+fn __tx_own_handlers(labels: List<Name>): mut List<Handing> {
+    var mut out: List<Handing> = [];
     for (l in labels) { out.push(Handing { label: l, handler: Expr.of(ExprKind.Var(handler_param(l))) }); }
     return out;
 }
@@ -1100,9 +1093,9 @@ fn __tx_own_handlers(labels: List<Name>): List<Handing> {
  * continuation keeps its effect.
  */
 fn __tx_continuation_row(bound: List<Applied>, shell: Expr): List<Applied> {
-    var out: List<Applied> = [];
+    var mut out: List<Applied> = [];
     for (a in processed_row()) {
-        var handed = false;
+        var mut handed = false;
         for (b in bound) { if (__tx_same_effect(a, b) && __tx_has_value(shell, b.name)) { handed = true; } }
         if (!handed) { out.push(a); }
     }
@@ -1164,7 +1157,7 @@ fn __tx_same_type(a: TypeExpr, b: TypeExpr): Bool {
 
 fn __tx_same_types(xs: List<TypeExpr>, ys: List<TypeExpr>): Bool {
     if (xs.len() != ys.len()) { return false; }
-    for (var i = 0; i < xs.len(); i += 1) { if (!__tx_same_type(xs[i], ys[i])) { return false; } }
+    for (var mut i = 0; i < xs.len(); i += 1) { if (!__tx_same_type(xs[i], ys[i])) { return false; } }
     return true;
 }
 
@@ -1173,13 +1166,13 @@ fn __tx_same_effect(a: Applied, b: Applied): Bool {
     if (a.name != b.name) { return false; }
     if (a.args.len() == 0 || b.args.len() == 0) { return true; }
     if (a.args.len() != b.args.len()) { return false; }
-    for (var i = 0; i < a.args.len(); i += 1) {
+    for (var mut i = 0; i < a.args.len(); i += 1) {
         if (!__tx_same_type(a.args[i], b.args[i])) { return false; }
     }
     return true;
 }
 
-fn __tx_cx(cx: Cx, ret: Option<Name>, breaks: Option<Name>, continues: Option<Name>, looped: Int, cleanups: List<Stmt>): Cx {
+fn __tx_cx(cx: Cx, ret: Option<Name>, breaks: Option<Name>, continues: Option<Name>, looped: Int, cleanups: List<Stmt>): mut Cx {
     return Cx {
         bound: cx.bound, handlers: cx.handlers, answer: cx.answer, ret: ret, breaks: breaks, continues: continues,
         looped: looped, cleanups: cleanups, top: false, held: cx.held, row: cx.row, leave: cx.leave, inner: cx.inner, direct: cx.direct, resumes: cx.resumes, locals: cx.locals,
@@ -1196,14 +1189,14 @@ fn __tx_unwinding_cx(cx: Cx, u: Expr): Cx {
     };
 }
 
-fn __tx_branch_cx(cx: Cx): Cx { return __tx_cx(cx, cx.ret, cx.breaks, cx.continues, cx.looped, cx.cleanups); }
+fn __tx_branch_cx(cx: Cx): mut Cx { return __tx_cx(cx, cx.ret, cx.breaks, cx.continues, cx.looped, cx.cleanups); }
 
 fn __tx_loop_cx(cx: Cx, breaks: Name, continues: Name): Cx {
     return __tx_cx(cx, cx.ret, Option.Some(breaks), Option.Some(continues), cx.cleanups.len(), cx.cleanups);
 }
 
 fn __tx_deferred_cx(cx: Cx, d: Stmt): Cx {
-    var cleanups = [d];
+    var mut cleanups = [d];
     for (c in cx.cleanups) { cleanups.push(c); }
     return __tx_cx(cx, cx.ret, cx.breaks, cx.continues, cx.looped, cleanups);
 }
@@ -1219,9 +1212,9 @@ fn __tx_fn_cx(cx: Cx, ret: Name, u: Name, answer: Option<TypeExpr>, row: List<Ap
 
 /** Inside a bound run: what it binds is its own, and its values are what a call it binds is redirected through. */
 fn __tx_inside_run(cx: Cx, clauses: List<HandlerClause>): Cx {
-    var bound: List<Applied> = [];
+    var mut bound: List<Applied> = [];
     for (b in cx.bound) {
-        var claimed = false;
+        var mut claimed = false;
         for (c in clauses) {
             match c {
                 HandlerClause.Bound(label, h, _) => {
@@ -1232,7 +1225,7 @@ fn __tx_inside_run(cx: Cx, clauses: List<HandlerClause>): Cx {
         }
         if (!claimed) { bound.push(b); }
     }
-    var held: List<Held> = [];
+    var mut held: List<Held> = [];
     for (c in clauses) {
         match c {
             HandlerClause.Bound(label, _, value) => {
@@ -1240,8 +1233,8 @@ fn __tx_inside_run(cx: Cx, clauses: List<HandlerClause>): Cx {
                     Option.Some(s) => {
                         match s.kind {
                             StmtKind.Let(hv, _, init) => {
-                                var splitting: List<Name> = [];
-                                var taking: List<List<Name>> = [];
+                                var mut splitting: List<Name> = [];
+                                var mut taking: List<List<Name>> = [];
                                 match init {
                                     Option.Some(record) => {
                                         match record.kind {
@@ -1270,7 +1263,7 @@ fn __tx_inside_run(cx: Cx, clauses: List<HandlerClause>): Cx {
         }
     }
     for (h in cx.held) { held.push(h); }
-    var inner: List<Name> = [];
+    var mut inner: List<Name> = [];
     for (c in clauses) {
         match c {
             HandlerClause.Bound(label, _, _) => { inner.push(label); }
@@ -1286,6 +1279,11 @@ fn __tx_inside_run(cx: Cx, clauses: List<HandlerClause>): Cx {
 }
 
 // ---- statements ----
+
+fn __tx_plain_unless_untouched(cx: Cx, s: Stmt): Stmt {
+    if (__tx_untouched(s)) { return s; }
+    return __tx_plain(cx, s);
+}
 
 fn __tx_block(cx: Cx, ss: List<Stmt>, i: Int, finish: (Cx) -> Tail): Tail {
     if (i == ss.len()) { return finish(cx); }
@@ -1310,8 +1308,7 @@ fn __tx_block(cx: Cx, ss: List<Stmt>, i: Int, finish: (Cx) -> Tail): Tail {
     }
     if (!__tx_stmt_splits(cx, s)) {
         // Handed back as it came, it is passed through as processed rather than checked again.
-        var plain = s;
-        if (!__tx_untouched(s)) { plain = __tx_plain(cx, s); }
+        var plain = __tx_plain_unless_untouched(cx, s);
         if (__tx_exits(s, false)) { return __tx_done([plain]); }
         return __tx_prepend([plain], rest(cx));
     }
@@ -1323,11 +1320,10 @@ fn __tx_block(cx: Cx, ss: List<Stmt>, i: Int, finish: (Cx) -> Tail): Tail {
             match init {
                 Option.Some(e) => {
                     if (__tx_is_direct(cx, e)) {
-                        var written = e.ty;
-                        match ty {
-                            Option.Some(_) => { written = ty; }
-                            _ => {}
-                        }
+                        var written = match ty {
+                            Option.Some(_) => ty,
+                            _ => e.ty,
+                        };
                         return __tx_split(cx, __tx_args_valued(cx, e), Param { name: x, ty: __tx_written(cx, written), implicit: false }, () => { return rest(cx); });
                     }
                     return __tx_anf(cx, e, (v: Expr) => {
@@ -1348,11 +1344,10 @@ fn __tx_block(cx: Cx, ss: List<Stmt>, i: Int, finish: (Cx) -> Tail): Tail {
         StmtKind.If(c, t, e) => {
             return __tx_joined(cx, s, rest, (after: () -> Tail) => {
                 return __tx_anf(cx, c, (cv: Expr) => {
-                    var otherwise = __tx_body(after());
-                    match e {
-                        Option.Some(x) => { otherwise = __tx_body(__tx_branch(cx, __tx_stmts_of(x), after)); }
-                        _ => {}
-                    }
+                    var otherwise = match e {
+                        Option.Some(x) => __tx_body(__tx_branch(cx, __tx_stmts_of(x), after)),
+                        _ => __tx_body(after()),
+                    };
                     var then = __tx_body(__tx_branch(cx, __tx_stmts_of(t), after));
                     var branched = __tx_restmt(s, StmtKind.If(cv, __tx_block_stmt(then), Option.Some(__tx_block_stmt(otherwise))));
                     return __tx_done([branched]);
@@ -1362,7 +1357,7 @@ fn __tx_block(cx: Cx, ss: List<Stmt>, i: Int, finish: (Cx) -> Tail): Tail {
         StmtKind.Match(x, arms) => {
             return __tx_joined(cx, s, rest, (after: () -> Tail) => {
                 return __tx_anf(cx, x, (xv: Expr) => {
-                    var out: List<MatchArm> = [];
+                    var mut out: List<MatchArm> = [];
                     for (a in arms) {
                         out.push(MatchArm { pattern: a.pattern, body: __tx_body(__tx_branch(cx, a.body, after)) });
                     }
@@ -1388,10 +1383,10 @@ fn __tx_branch(cx: Cx, ss: List<Stmt>, after: () -> Tail): Tail {
 fn __tx_unwind(cx: Cx, base: Int, exit: () -> Tail): Tail {
     var count = cx.cleanups.len() - base;
     if (count <= 0) { return exit(); }
-    var leaving: List<Stmt> = [];
-    for (var n = 0; n < count; n += 1) { leaving.push(cx.cleanups[n]); }
-    var kept: List<Stmt> = [];
-    for (var n = count; n < cx.cleanups.len(); n += 1) { kept.push(cx.cleanups[n]); }
+    var mut leaving: List<Stmt> = [];
+    for (var mut n = 0; n < count; n += 1) { leaving.push(cx.cleanups[n]); }
+    var mut kept: List<Stmt> = [];
+    for (var mut n = count; n < cx.cleanups.len(); n += 1) { kept.push(cx.cleanups[n]); }
     var after = __tx_cx(cx, cx.ret, cx.breaks, cx.continues, cx.looped, kept);
     return __tx_block(after, leaving, 0, (c: Cx) => { return exit(); });
 }
@@ -1476,7 +1471,7 @@ fn __tx_loop(cx: Cx, s: Stmt, before: List<Stmt>, c: Expr, body: List<Stmt>, res
     });
     var u = Param { name: fresh("u"), ty: Option.Some(__tx_named("Unit")), implicit: false };
     var v = Param { name: fresh("u"), ty: Option.Some(__tx_named("Unit")), implicit: false };
-    var stmts: List<Stmt> = [];
+    var mut stmts: List<Stmt> = [];
     for (b in before) { stmts.push(b); }
     stmts.push(Stmt.of(StmtKind.Let(after, Option.None, Option.Some(__tx_lambda([u], __tx_body(rest()))))));
     match cx.answer {
@@ -1514,13 +1509,13 @@ fn __tx_for_in(cx: Cx, s: Stmt, names: List<Name>, over: Expr, body: Stmt, rest:
         var len = Expr.of(ExprKind.MethodCall(seq_var, "len".as_name(), []));
         var c = Expr.of(ExprKind.Binary(BinOp.Less, index_var, len));
         var element = Expr.of(ExprKind.Index(seq_var, index_var));
-        var each: List<Stmt> = [];
+        var mut each: List<Stmt> = [];
         if (names.len() == 1) {
             each.push(Stmt.of(StmtKind.Let(names[0], Option.None, Option.Some(element))));
         } else {
             var whole = fresh("tuple");
             each.push(Stmt.of(StmtKind.Let(whole, Option.None, Option.Some(element))));
-            for (var n = 0; n < names.len(); n += 1) {
+            for (var mut n = 0; n < names.len(); n += 1) {
                 var part = Expr.of(ExprKind.TupleGet(Expr.of(ExprKind.Var(whole)), n));
                 each.push(Stmt.of(StmtKind.Let(names[n], Option.None, Option.Some(part))));
             }
@@ -1551,18 +1546,18 @@ fn __tx_pulling(cx: Cx, names: List<Name>, over: Expr, body: Stmt, rest: () -> T
     var more = fresh("more");
     var item = fresh("item");
     var seq_var = Expr { kind: ExprKind.Var(seq), span: over.span, ty: over.ty };
-    var each: List<Stmt> = [];
+    var mut each: List<Stmt> = [];
     if (names.len() == 1) {
         each.push(Stmt.of(StmtKind.Let(names[0], Option.None, Option.Some(__tx_var(item)))));
     } else {
-        for (var n = 0; n < names.len(); n += 1) {
+        for (var mut n = 0; n < names.len(); n += 1) {
             var part = Expr.of(ExprKind.TupleGet(__tx_var(item), n));
             each.push(Stmt.of(StmtKind.Let(names[n], Option.None, Option.Some(part))));
         }
     }
     each.push(body);
     // `Option` as `next`'s type names it, which is the name the checker reads.
-    var option = "Option".as_name();
+    var mut option = "Option".as_name();
     match field_type(over.ty, "next".as_name()) {
         Option.Some(t) => {
             match t.kind {
@@ -1621,7 +1616,7 @@ fn __tx_jump(cx: Cx, s: Stmt, target: Option<Name>): Tail {
 }
 
 fn __tx_return(cx: Cx, s: Stmt, value: Option<Expr>): Tail {
-    var k = Expr.of(ExprKind.Unit);
+    var mut k = Expr.of(ExprKind.Unit);
     match cx.leave {
         Option.Some(left) => {
             match value {
@@ -1677,12 +1672,11 @@ fn __tx_local_fn(cx: Cx, s: Stmt, d: Decl, scope: List<Stmt>): Stmt {
             var answer = TypeExpr.of(TypeKind.Named(r));
             var labels = __tx_ctl_labels(__tx_type_in_all(scope, f.name));
             var inner = __tx_handing(__tx_fn_cx(cx, k, u, Option.Some(answer), [], false), labels);
-            var result = __tx_named("Unit");
-            match f.signature.ret {
-                Option.Some(t) => { result = t; }
-                _ => {}
-            }
-            var params: List<Param> = [];
+            var result = match f.signature.ret {
+                Option.Some(t) => t,
+                _ => __tx_named("Unit"),
+            };
+            var mut params: List<Param> = [];
             for (p in f.params) { params.push(p); }
             for (l in labels) { params.push(Param { name: handler_param(l), ty: Option.None, implicit: false }); }
             var k_ty = TypeExpr.of(TypeKind.Function([result], answer, [Applied { name: row, args: [] }]));
@@ -1765,11 +1759,20 @@ fn __tx_anf(cx: Cx, e: Expr, k: (Expr) -> Tail): Tail {
             return __tx_anf(cx, a, (v: Expr) => { return k(__tx_rebuilt(e, ExprKind.Compound(op, n, v))); });
         }
         ExprKind.CompoundIndex(op, a, i, v) => {
+            if (!__tx_splits(cx, a)) {
+                return __tx_anf_all(cx, [i, v], (vs: List<Expr>) => {
+                    return k(__tx_rebuilt(e, ExprKind.CompoundIndex(op, a, vs[0], vs[1])));
+                });
+            }
             return __tx_anf_all(cx, [a, i, v], (vs: List<Expr>) => {
                 return k(__tx_rebuilt(e, ExprKind.CompoundIndex(op, vs[0], vs[1], vs[2])));
             });
         }
+        // A target is a place: held in a temporary, a write would land on the copy.
         ExprKind.CompoundField(op, r, f, v) => {
+            if (!__tx_splits(cx, r)) {
+                return __tx_anf(cx, v, (x: Expr) => { return k(__tx_rebuilt(e, ExprKind.CompoundField(op, r, f, x))); });
+            }
             return __tx_anf_all(cx, [r, v], (vs: List<Expr>) => {
                 return k(__tx_rebuilt(e, ExprKind.CompoundField(op, vs[0], f, vs[1])));
             });
@@ -1780,17 +1783,36 @@ fn __tx_anf(cx: Cx, e: Expr, k: (Expr) -> Tail): Tail {
         ExprKind.TupleGet(t, i) => {
             return __tx_anf(cx, t, (v: Expr) => { return k(__tx_rebuilt(e, ExprKind.TupleGet(v, i))); });
         }
+        ExprKind.Ref(m, t) => {
+            return __tx_anf(cx, t, (v: Expr) => { return k(__tx_rebuilt(e, ExprKind.Ref(m, v))); });
+        }
+        ExprKind.Deref(t) => {
+            return __tx_anf(cx, t, (v: Expr) => { return k(__tx_rebuilt(e, ExprKind.Deref(v))); });
+        }
+        ExprKind.DerefAssign(t, a) => {
+            return __tx_anf_all(cx, [t, a], (vs: List<Expr>) => {
+                return k(__tx_rebuilt(e, ExprKind.DerefAssign(vs[0], vs[1])));
+            });
+        }
         ExprKind.Index(a, i) => {
             return __tx_anf_all(cx, [a, i], (vs: List<Expr>) => {
                 return k(__tx_rebuilt(e, ExprKind.Index(vs[0], vs[1])));
             });
         }
         ExprKind.FieldAssign(r, f, a) => {
+            if (!__tx_splits(cx, r)) {
+                return __tx_anf(cx, a, (x: Expr) => { return k(__tx_rebuilt(e, ExprKind.FieldAssign(r, f, x))); });
+            }
             return __tx_anf_all(cx, [r, a], (vs: List<Expr>) => {
                 return k(__tx_rebuilt(e, ExprKind.FieldAssign(vs[0], f, vs[1])));
             });
         }
         ExprKind.IndexAssign(a, i, v) => {
+            if (!__tx_splits(cx, a)) {
+                return __tx_anf_all(cx, [i, v], (vs: List<Expr>) => {
+                    return k(__tx_rebuilt(e, ExprKind.IndexAssign(a, vs[0], vs[1])));
+                });
+            }
             return __tx_anf_all(cx, [a, i, v], (vs: List<Expr>) => {
                 return k(__tx_rebuilt(e, ExprKind.IndexAssign(vs[0], vs[1], vs[2])));
             });
@@ -1857,12 +1879,12 @@ fn __tx_bound_run(cx: Cx, e: Expr, r: Option<TypeExpr>, body: ValuedBlock, claus
     var v = fresh("v");
     var jv = Expr.of(ExprKind.Var(j));
     var after = __tx_lambda([Param { name: v, ty: __tx_written(cx, e.ty), implicit: false }], __tx_body(k(Expr { kind: ExprKind.Var(v), span: e.span, ty: e.ty })));
-    var inner = __tx_branch_cx(__tx_run_cx(cx, body, clauses));
-    var before = [Stmt.of(StmtKind.Let(j, Option.None, Option.Some(after)))];
+    var mut inner = __tx_branch_cx(__tx_run_cx(cx, body, clauses));
+    var mut before = [Stmt.of(StmtKind.Let(j, Option.None, Option.Some(after)))];
     if (!__tx_is_prompt(body)) {
         // The run bounds what its own handlers unwind; one of a run around it
         // unwinds past it.
-        var outer: List<Handing> = [];
+        var mut outer: List<Handing> = [];
         for (h in inner.handlers) {
             var w = fresh("hv");
             before.push(Stmt.of(StmtKind.Let(w, Option.Some(TypeExpr.of(TypeKind.Named(open_type()))), Option.Some(__tx_past_run(h)))));
@@ -1891,13 +1913,13 @@ fn __tx_bound_run(cx: Cx, e: Expr, r: Option<TypeExpr>, body: ValuedBlock, claus
 
 /** A handler of a run around a bound one, as the bound run's code is handed it: what it unwinds goes one run further. */
 fn __tx_past_run(h: Handing): Expr {
-    var fields: List<FieldInit> = [];
+    var mut fields: List<FieldInit> = [];
     for (op in operations(h.label)) {
-        var names: List<Name> = [];
-        for (var i = 0; i < op.arity; i += 1) { names.push(fresh("a")); }
+        var mut names: List<Name> = [];
+        for (var mut i = 0; i < op.arity; i += 1) { names.push(fresh("a")); }
         var method = Expr.of(ExprKind.Field(h.handler, op.name));
-        var ps = __tx_params(names);
-        var handed = __tx_args(names);
+        var mut ps = __tx_params(names);
+        var mut handed = __tx_args(names);
         if (op.takes_control) {
             var u = fresh("u");
             var then = fresh("then");
@@ -1937,10 +1959,10 @@ fn __tx_logic(cx: Cx, e: Expr, a: Expr, b: Expr, is_and: Bool, k: (Expr) -> Tail
     var after = __tx_lambda([Param { name: v, ty: Option.Some(bool_ty), implicit: false }], __tx_body(k(__tx_typed_var(v, bool_ty))));
     var jv = Expr.of(ExprKind.Var(j));
     return __tx_prepend([Stmt.of(StmtKind.Let(j, Option.None, Option.Some(after)))], __tx_anf(cx, a, (av: Expr) => {
-        var evaluated = __tx_body(__tx_anf(__tx_branch_cx(cx), b, (bv: Expr) => { return __tx_tail([], __tx_call(jv, [bv])); }));
-        var settled = [__tx_return_call(jv, Expr.of(ExprKind.Bool(!is_and)))];
-        var then = settled;
-        var otherwise = evaluated;
+        var mut evaluated = __tx_body(__tx_anf(__tx_branch_cx(cx), b, (bv: Expr) => { return __tx_tail([], __tx_call(jv, [bv])); }));
+        var mut settled = [__tx_return_call(jv, Expr.of(ExprKind.Bool(!is_and)))];
+        var mut then = settled;
+        var mut otherwise = evaluated;
         if (is_and) {
             then = evaluated;
             otherwise = settled;
@@ -1958,7 +1980,7 @@ fn __tx_match_expr(cx: Cx, e: Expr, x: Expr, arms: List<ValuedArm>, k: (Expr) ->
     return __tx_prepend([Stmt.of(StmtKind.Let(j, Option.None, Option.Some(after)))], __tx_anf(cx, x, (xv: Expr) => {
         var inner = __tx_branch_cx(cx);
         var base = cx.cleanups.len();
-        var out: List<MatchArm> = [];
+        var mut out: List<MatchArm> = [];
         for (a in arms) {
             var value = a.body.value;
             var handed = (c: Cx) => {
@@ -1991,8 +2013,8 @@ fn __tx_names_type(e: Expr): Bool {
 
 /** Each of `es` evaluated in order, and handed to `k`. One ahead of the last that splits is held in a temporary, so it is still evaluated first. */
 fn __tx_anf_all(cx: Cx, es: List<Expr>, k: (List<Expr>) -> Tail): Tail {
-    var last = -1;
-    for (var i = 0; i < es.len(); i += 1) {
+    var mut last = -1;
+    for (var mut i = 0; i < es.len(); i += 1) {
         if (__tx_splits(cx, es[i])) { last = i; }
     }
     return __tx_anf_from(cx, es, 0, last, [], k);
@@ -2025,7 +2047,7 @@ fn __tx_held(cx: Cx, es: List<Expr>, i: Int, last: Int, done: List<Expr>, v: Exp
 fn __tx_args_valued(cx: Cx, e: Expr): Expr {
     match e.kind {
         ExprKind.Call(f, args) => {
-            var out: List<Expr> = [];
+            var mut out: List<Expr> = [];
             for (a in args) { out.push(__tx_values(cx, a)); }
             return __tx_rebuilt(e, ExprKind.Call(f, out));
         }
@@ -2064,7 +2086,7 @@ fn __tx_split(cx: Cx, e: Expr, param: Param, after: () -> Tail): Tail {
 fn __tx_unwinder_of(cx: Cx, k: Expr): Option<Expr> {
     match k.kind {
         ExprKind.Var(n) => {
-            for (var i = 0; i < cx.resumes.len(); i += 1) {
+            for (var mut i = 0; i < cx.resumes.len(); i += 1) {
                 if (cx.resumes[i] == n) { return Option.Some(__tx_var(cx.unwinds[i])); }
             }
         }
@@ -2087,7 +2109,7 @@ fn __tx_run_unwinder(outer: Option<Expr>): Expr {
     var then = fresh("then");
     var depth = fresh("d");
     var here = Stmt.of(StmtKind.Return(Option.Some(__tx_call(__tx_var(then), [Expr.of(ExprKind.Unit)]))));
-    var body = [here];
+    var mut body = [here];
     match outer {
         Option.Some(u) => {
             var at_run = Expr.of(ExprKind.Binary(BinOp.Equal, __tx_var(depth), Expr.of(ExprKind.Int(0))));
@@ -2128,7 +2150,7 @@ fn __tx_unwinder_with(cx: Cx, d: Stmt, u: Name): Stmt {
  * control of.
  */
 fn __tx_split_call(cx: Cx, e: Expr, k: Expr): Expr {
-    var conts = [k, cx.unwind];
+    var mut conts = [k, cx.unwind];
     match e.kind {
         ExprKind.Call(f, args) => {
             match operation_of(f) {
@@ -2164,7 +2186,7 @@ fn __tx_split_call(cx: Cx, e: Expr, k: Expr): Expr {
                 Option.Some(call) => { return __tx_split_call(cx, call, k); }
                 _ => {}
             }
-            var taken: List<Name> = [];
+            var mut taken: List<Name> = [];
             for (l in __tx_dyn_labels(r, m)) { if (controls(l)) { taken = __tx_sorted_in(taken, l); } }
             return __tx_rebuilt(e, ExprKind.MethodCall(r, m, __tx_append(__tx_handed(cx, args, taken, e.span), conts)));
         }
@@ -2174,7 +2196,7 @@ fn __tx_split_call(cx: Cx, e: Expr, k: Expr): Expr {
 }
 
 fn __tx_append(xs: List<Expr>, ys: List<Expr>): List<Expr> {
-    var out: List<Expr> = [];
+    var mut out: List<Expr> = [];
     for (x in xs) { out.push(x); }
     for (y in ys) { out.push(y); }
     return out;
@@ -2182,7 +2204,7 @@ fn __tx_append(xs: List<Expr>, ys: List<Expr>): List<Expr> {
 
 /** What a method called on a trait object writes in its row; nothing when `r` is no trait object. */
 fn __tx_dyn_labels(r: Expr, m: Name): List<Name> {
-    var out: List<Name> = [];
+    var mut out: List<Name> = [];
     match r.ty {
         Option.Some(t) => {
             match t.kind {
@@ -2226,7 +2248,7 @@ fn __tx_field_call(cx: Cx, e: Expr): Option<Expr> {
 
 /** `args`, then the handler of each of `labels` where `cx` stands. */
 fn __tx_handed(cx: Cx, args: List<Expr>, labels: List<Name>, span: Span): List<Expr> {
-    var out: List<Expr> = [];
+    var mut out: List<Expr> = [];
     for (a in args) { out.push(a); }
     for (l in labels) {
         match __tx_handler(cx, l) {
@@ -2241,7 +2263,7 @@ fn __tx_handed(cx: Cx, args: List<Expr>, labels: List<Name>, span: Span): List<E
 
 /** The effects a held method takes control of, as this run made it taking them. */
 fn __tx_held_takes(h: Held, method: Name): List<Name> {
-    for (var i = 0; i < h.splitting.len(); i += 1) {
+    for (var mut i = 0; i < h.splitting.len(); i += 1) {
         if (h.splitting[i] == method) { return h.taking[i]; }
     }
     return [];
@@ -2249,7 +2271,7 @@ fn __tx_held_takes(h: Held, method: Name): List<Name> {
 
 /** The effects a function type's row holds whose operations take control, in the order a value of it takes their handlers. */
 fn __tx_ctl_labels(ty: Option<TypeExpr>): List<Name> {
-    var out: List<Name> = [];
+    var mut out: List<Name> = [];
     match ty {
         Option.Some(t) => {
             match t.kind {
@@ -2266,9 +2288,9 @@ fn __tx_ctl_labels(ty: Option<TypeExpr>): List<Name> {
     return out;
 }
 
-fn __tx_sorted_in(xs: List<Name>, x: Name): List<Name> {
-    var out: List<Name> = [];
-    var placed = false;
+fn __tx_sorted_in(xs: List<Name>, x: Name): mut List<Name> {
+    var mut out: List<Name> = [];
+    var mut placed = false;
     for (n in xs) {
         if (n == x) { placed = true; }
         if (!placed && str(x) < str(n)) {
@@ -2300,7 +2322,7 @@ fn __tx_written_at(e: Expr): Expr {
 
 /** An `@abort` method's statements, each `aborted_at()` in them, a function value's inside them among them, made `at`. */
 fn __tx_placed(ss: List<Stmt>, at: Name): List<Stmt> {
-    var out: List<Stmt> = [];
+    var mut out: List<Stmt> = [];
     for (s in ss) { out.push(__tx_placed_stmt(s, at)); }
     return out;
 }
@@ -2344,7 +2366,7 @@ fn __tx_is_discontinue(e: Expr): Bool {
  */
 fn __tx_copy_of(cx: Cx, call: Expr, f: Expr): Name {
     var labels = __tx_ctl_labels(f.ty);
-    var taken: List<Applied> = [];
+    var mut taken: List<Applied> = [];
     for (b in cx.bound) { for (l in labels) { if (l == b.name) { taken.push(b); } } }
     var key = __tx_cons_name(instance_of(f), labels);
     match remembered(key) {
@@ -2358,13 +2380,13 @@ fn __tx_copy_of(cx: Cx, call: Expr, f: Expr): Name {
             remember(key, copy);
             remember([copy], copy);
             var k = fresh("k");
-            var u = __tx_unwinder_param();
-            var u_ty: Option<TypeExpr> = Option.None;
-            var params: List<Param> = [];
-            var own: List<Name> = [];
+            var mut u = __tx_unwinder_param();
+            var mut u_ty: Option<TypeExpr> = Option.None;
+            var mut params: List<Param> = [];
+            var mut own: List<Name> = [];
             for (sp in fd.signature.static_params) { own.push(sp.name); }
             // A copy's continuation is written at the key its call settled, which is no type for another run's.
-            var last = fd.params.len();
+            var mut last = fd.params.len();
             match f.kind {
                 ExprKind.Var(n) => {
                     match remembered([n]) {
@@ -2374,15 +2396,18 @@ fn __tx_copy_of(cx: Cx, call: Expr, f: Expr): Name {
                 }
                 _ => {}
             }
-            for (var i = 0; i < fd.params.len(); i += 1) {
+            for (var mut i = 0; i < fd.params.len(); i += 1) {
                 var p = __tx_typed_param(__tx_param(fd.params[i], own), f.ty, i);
-                if (i >= last || __tx_names_handler(p.name)) { p = Param { name: p.name, ty: Option.None, implicit: p.implicit }; }
-                params.push(p);
+                if (i >= last || __tx_names_handler(p.name)) {
+                    params.push(Param { name: p.name, ty: Option.None, implicit: p.implicit });
+                } else {
+                    params.push(p);
+                }
             }
-            var sg = Signature { ret: Option.None, row: Option.None, static_params: [], inline: false };
-            var answer: Option<TypeExpr> = Option.None;
-            var k_ty: Option<TypeExpr> = Option.None;
-            var own_row: List<Applied> = [];
+            var mut sg = Signature { ret: Option.None, row: Option.None, static_params: [], inline: false };
+            var mut answer: Option<TypeExpr> = Option.None;
+            var mut k_ty: Option<TypeExpr> = Option.None;
+            var mut own_row: List<Applied> = [];
             match __tx_known(call.ty) {
                 Option.Some(result) => {
                     var r = fresh("R");
@@ -2406,7 +2431,7 @@ fn __tx_copy_of(cx: Cx, call: Expr, f: Expr): Name {
                 _ => {}
             }
             // What no part of the key settled the copy is still generic in, as the instance was.
-            var statics: List<StaticParam> = [];
+            var mut statics: List<StaticParam> = [];
             for (sp in sg.static_params) { statics.push(sp); }
             for (sp in fd.signature.static_params) { statics.push(sp); }
             sg = Signature { ret: sg.ret, row: sg.row, static_params: statics, inline: fd.signature.inline };
@@ -2420,7 +2445,7 @@ fn __tx_copy_of(cx: Cx, call: Expr, f: Expr): Name {
             };
             // Falling off the end of a function that returns a value is a path
             // that ends in something that never returns, as `panic`.
-            var fell = Expr.of(ExprKind.Unit);
+            var mut fell = Expr.of(ExprKind.Unit);
             match __tx_known(call.ty) {
                 Option.Some(t) => {
                     if (!__tx_same_type(t, __tx_named("Unit"))) { fell = __tx_call(Expr.of(ExprKind.Var("__unreachable".as_name())), []); }
@@ -2448,8 +2473,8 @@ fn __tx_copy_of(cx: Cx, call: Expr, f: Expr): Name {
 fn __tx_called_at(d: Decl, ty: Option<TypeExpr>): Decl {
     match d.kind {
         DeclKind.Fn(fd) => {
-            var params: List<Param> = [];
-            for (var i = 0; i < fd.params.len(); i += 1) {
+            var mut params: List<Param> = [];
+            for (var mut i = 0; i < fd.params.len(); i += 1) {
                 var p = fd.params[i];
                 params.push(__tx_typed_param(Param { name: p.name, ty: Option.None, implicit: p.implicit }, ty, i));
                 match params[i].ty {
@@ -2608,21 +2633,19 @@ fn __tx_values(cx: Cx, e: Expr): Expr {
             if (!__tx_is_bound(clauses)) { return e; }
             var inner = __tx_run_cx(cx, body, clauses);
             var stmts = __tx_inside(inner, body.stmts);
-            var value: Option<Expr> = Option.None;
-            match body.value {
-                Option.Some(v) => { value = Option.Some(__tx_values(inner, v)); }
-                _ => {}
-            }
+            var value: Option<Expr> = match body.value {
+                Option.Some(v) => Option.Some(__tx_values(inner, v)),
+                _ => Option.None,
+            };
             return __tx_rebuilt(e, ExprKind.Run(r, ValuedBlock { stmts: stmts, value: value }, __tx_lowered_clauses(cx, body, clauses)));
         }
         ExprKind.Match(x, arms) => {
-            var out: List<ValuedArm> = [];
+            var mut out: List<ValuedArm> = [];
             for (a in arms) {
-                var value: Option<Expr> = Option.None;
-                match a.body.value {
-                    Option.Some(v) => { value = Option.Some(__tx_values(cx, v)); }
-                    _ => {}
-                }
+                var value: Option<Expr> = match a.body.value {
+                    Option.Some(v) => Option.Some(__tx_values(cx, v)),
+                    _ => Option.None,
+                };
                 out.push(ValuedArm { pattern: a.pattern, body: ValuedBlock { stmts: __tx_inside(cx, a.body.stmts), value: value } });
             }
             return __tx_rebuilt(e, ExprKind.Match(__tx_values(cx, x), out));
@@ -2644,12 +2667,12 @@ fn __tx_takes_continuation(cx: Cx, e: Expr): Bool {
  * A function value made taking control: after its own parameters, the handler
  * of each effect its type takes control of, then its continuation.
  */
-fn __tx_taking_continuation(cx: Cx, e: Expr, params: List<Param>, written: Signature, body: List<Stmt>): Expr {
+fn __tx_taking_continuation(cx: Cx, e: Expr, params: List<Param>, written: Signature, body: List<Stmt>): mut Expr {
     var k = fresh("k");
     var u = fresh("u");
     var labels = __tx_ctl_labels(e.ty);
     var inner = __tx_handing(__tx_fn_cx(cx, k, u, cx.answer, cx.row, true), labels);
-    var ps: List<Param> = [];
+    var mut ps: List<Param> = [];
     for (p in params) { ps.push(p); }
     for (l in labels) { ps.push(Param { name: handler_param(l), ty: Option.None, implicit: false }); }
     ps.push(Param { name: k, ty: Option.None, implicit: false });
@@ -2658,7 +2681,7 @@ fn __tx_taking_continuation(cx: Cx, e: Expr, params: List<Param>, written: Signa
         return __tx_unwind(c, 0, () => { return __tx_tail([], __tx_call(Expr.of(ExprKind.Var(k)), [Expr.of(ExprKind.Unit)])); });
     };
     var made = __tx_body(__tx_block(inner, body, 0, finish));
-    var marks = [StaticParam { name: handed_marker(), ty: Option.None, pack: false }];
+    var mut marks = [StaticParam { name: handed_marker(), ty: Option.None, pack: false }];
     if (__tx_is_own(written)) { marks.push(StaticParam { name: plain_marker(), ty: Option.None, pack: false }); }
     var sg = Signature { ret: Option.None, row: Option.Some(__tx_open_row_of(e.ty)), static_params: marks, inline: false };
     return Expr { kind: ExprKind.Lambda(ps, sg, made), span: e.span, ty: Option.None };
@@ -2677,13 +2700,13 @@ fn __tx_local(cx: Cx, e: Expr): Bool {
 
 /** Every name the parameters and the body bind, a function value's inside it among them. */
 fn __tx_bound_names(params: List<Param>, body: List<Stmt>): List<Name> {
-    var out: List<Name> = [];
+    var mut out: List<Name> = [];
     for (p in params) { out.push(p.name); }
     for (s in body) { __tx_bound_in_stmt(s, out); }
     return out;
 }
 
-fn __tx_bound_in_stmt(s: Stmt, out: List<Name>): Unit {
+fn __tx_bound_in_stmt(s: Stmt, out: mut List<Name>): Unit {
     match s.kind {
         StmtKind.Let(x, _, _) => { out.push(x); }
         StmtKind.LetTuple(xs, _) => { for (x in xs) { out.push(x); } }
@@ -2719,7 +2742,7 @@ fn __tx_bound_in_stmt(s: Stmt, out: List<Name>): Unit {
     });
 }
 
-fn __tx_bound_in_expr(e: Expr, out: List<Name>): Unit {
+fn __tx_bound_in_expr(e: Expr, out: mut List<Name>): Unit {
     match e.kind {
         ExprKind.Lambda(params, _, body) => {
             for (p in params) { out.push(p.name); }
@@ -2739,7 +2762,7 @@ fn __tx_names_handler(n: Name): Bool {
 
 /** `cx` with the handlers of `labels` its own parameters, ahead of those around it. */
 fn __tx_handing(cx: Cx, labels: List<Name>): Cx {
-    var handlers = __tx_own_handlers(labels);
+    var mut handlers = __tx_own_handlers(labels);
     for (h in cx.handlers) { handlers.push(h); }
     return Cx {
         bound: cx.bound, handlers: handlers, answer: cx.answer, ret: cx.ret, breaks: cx.breaks, continues: cx.continues,
@@ -2750,7 +2773,7 @@ fn __tx_handing(cx: Cx, labels: List<Name>): Cx {
 
 /** A function type's row as written for the value made from it, open past what it holds. */
 fn __tx_open_row_of(ty: Option<TypeExpr>): List<Applied> {
-    var out: List<Applied> = [];
+    var mut out: List<Applied> = [];
     match ty {
         Option.Some(t) => {
             match t.kind {
@@ -2777,7 +2800,7 @@ fn __tx_lowered_clauses(cx: Cx, body: ValuedBlock, clauses: List<HandlerClause>)
 
 /** The handlers of a bound run inside the region, whose methods are code of the region too. */
 fn __tx_clause_values(cx: Cx, clauses: List<HandlerClause>): List<HandlerClause> {
-    var out: List<HandlerClause> = [];
+    var mut out: List<HandlerClause> = [];
     for (c in clauses) {
         match c {
             HandlerClause.Bound(label, h, value) => {
@@ -2810,7 +2833,7 @@ fn __tx_rewritten_value(cx: Cx, before: Stmt): Stmt {
 
 /** Whether `__tx_inside_stmt` changes anything in `s`. */
 fn __tx_rewrites_stmt(cx: Cx, s: Stmt): Bool {
-    var found = false;
+    var mut found = false;
     match s.kind {
         StmtKind.Let(_, ty, _) => {
             match ty {
@@ -2896,7 +2919,7 @@ fn __tx_is_bound(clauses: List<HandlerClause>): Bool {
 
 /** Statements inside a function value this run does not split, with what is made in them rewritten. */
 fn __tx_inside(cx: Cx, ss: List<Stmt>): List<Stmt> {
-    var out: List<Stmt> = [];
+    var mut out: List<Stmt> = [];
     for (s in ss) { out.push(__tx_inside_stmt(cx, s, ss)); }
     return out;
 }
@@ -2987,7 +3010,7 @@ fn __tx_untouched_expr(e: Expr): Bool {
         }
         _ => {}
     }
-    var untouched = true;
+    var mut untouched = true;
     __tx_map(e, (c: Expr) => {
         if (!__tx_untouched_expr(c)) { untouched = false; }
         return c;
@@ -3011,11 +3034,10 @@ fn __tx_exiting(cx: Cx, s: Stmt, looped: Bool, deferred: Bool): Stmt {
             match cx.leave {
                 Option.Some(left) => {
                     __tx_no_defer(s, deferred);
-                    var v = Expr.of(ExprKind.Unit);
-                    match value {
-                        Option.Some(e) => { v = __tx_values(cx, e); }
-                        _ => {}
-                    }
+                    var v = match value {
+                        Option.Some(e) => __tx_values(cx, e),
+                        _ => Expr.of(ExprKind.Unit),
+                    };
                     return __tx_block_stmt(__tx_body(__tx_leaving(cx, left, v)));
                 }
                 _ => {}
@@ -3023,11 +3045,10 @@ fn __tx_exiting(cx: Cx, s: Stmt, looped: Bool, deferred: Bool): Stmt {
             match cx.ret {
                 Option.Some(k) => {
                     __tx_no_defer(s, deferred);
-                    var v = Expr.of(ExprKind.Unit);
-                    match value {
-                        Option.Some(e) => { v = __tx_values(cx, e); }
-                        _ => {}
-                    }
+                    var v = match value {
+                        Option.Some(e) => __tx_values(cx, e),
+                        _ => Expr.of(ExprKind.Unit),
+                    };
                     var handed = (held: Expr) => { return __tx_tail([], __tx_call(Expr.of(ExprKind.Var(k)), [held])); };
                     return __tx_block_stmt(__tx_body(__tx_leave_with(cx, 0, v, handed)));
                 }
@@ -3035,11 +3056,10 @@ fn __tx_exiting(cx: Cx, s: Stmt, looped: Bool, deferred: Bool): Stmt {
                     match cx.leave {
                         Option.Some(left) => {
                             __tx_no_defer(s, deferred);
-                            var v = Expr.of(ExprKind.Unit);
-                            match value {
-                                Option.Some(e) => { v = __tx_values(cx, e); }
-                                _ => {}
-                            }
+                            var v = match value {
+                                Option.Some(e) => __tx_values(cx, e),
+                                _ => Expr.of(ExprKind.Unit),
+                            };
                             return __tx_block_stmt(__tx_body(__tx_leaving(cx, left, v)));
                         }
                         _ => { return compile_error(s.span, "A 'return' out of the function a 'run' stands in is not supported by the transform here."); }
@@ -3052,11 +3072,10 @@ fn __tx_exiting(cx: Cx, s: Stmt, looped: Bool, deferred: Bool): Stmt {
                 ExprKind.Run(r, body, clauses) => {
                     if (__tx_is_bound(clauses)) {
                         var inner = __tx_run_cx(cx, body, clauses);
-                        var value: Option<Expr> = Option.None;
-                        match body.value {
-                            Option.Some(v) => { value = Option.Some(__tx_values(inner, v)); }
-                            _ => {}
-                        }
+                        var value: Option<Expr> = match body.value {
+                            Option.Some(v) => Option.Some(__tx_values(inner, v)),
+                            _ => Option.None,
+                        };
                         var stmts = __tx_all_exiting(inner, body.stmts, looped, deferred);
                         var lowered = __tx_rebuilt(e, ExprKind.Run(r, ValuedBlock { stmts: stmts, value: value }, __tx_lowered_clauses(cx, body, clauses)));
                         return __tx_restmt(s, StmtKind.Expression(lowered));
@@ -3075,17 +3094,16 @@ fn __tx_exiting(cx: Cx, s: Stmt, looped: Bool, deferred: Bool): Stmt {
         }
         StmtKind.Block(ss) => { return __tx_restmt(s, StmtKind.Block(__tx_all_exiting(cx, ss, looped, deferred))); }
         StmtKind.If(c, t, e) => {
-            var otherwise: Option<Stmt> = Option.None;
-            match e {
-                Option.Some(x) => { otherwise = Option.Some(__tx_exiting(cx, x, looped, deferred)); }
-                _ => {}
-            }
+            var otherwise: Option<Stmt> = match e {
+                Option.Some(x) => Option.Some(__tx_exiting(cx, x, looped, deferred)),
+                _ => Option.None,
+            };
             return __tx_restmt(s, StmtKind.If(__tx_values(cx, c), __tx_exiting(cx, t, looped, deferred), otherwise));
         }
         StmtKind.While(c, b) => { return __tx_restmt(s, StmtKind.While(__tx_values(cx, c), __tx_exiting(cx, b, true, deferred))); }
         StmtKind.ForIn(ns, over, b) => { return __tx_restmt(s, StmtKind.ForIn(ns, __tx_values(cx, over), __tx_exiting(cx, b, true, deferred))); }
         StmtKind.Match(x, arms) => {
-            var out: List<MatchArm> = [];
+            var mut out: List<MatchArm> = [];
             for (a in arms) { out.push(MatchArm { pattern: a.pattern, body: __tx_all_exiting(cx, a.body, looped, deferred) }); }
             return __tx_restmt(s, StmtKind.Match(__tx_values(cx, x), out));
         }
@@ -3096,8 +3114,8 @@ fn __tx_exiting(cx: Cx, s: Stmt, looped: Bool, deferred: Bool): Stmt {
 }
 
 fn __tx_all_exiting(cx: Cx, ss: List<Stmt>, looped: Bool, deferred: Bool): List<Stmt> {
-    var out: List<Stmt> = [];
-    var waiting = deferred;
+    var mut out: List<Stmt> = [];
+    var mut waiting = deferred;
     for (s in ss) {
         out.push(__tx_exiting(cx, s, looped, waiting));
         match s.kind {
@@ -3214,7 +3232,7 @@ fn __tx_all_split(cx: Cx, ss: List<Stmt>): Bool {
 }
 
 fn __tx_splits_from(cx: Cx, ss: List<Stmt>, i: Int): Bool {
-    for (var n = i; n < ss.len(); n += 1) { if (__tx_stmt_splits(cx, ss[n])) { return true; } }
+    for (var mut n = i; n < ss.len(); n += 1) { if (__tx_stmt_splits(cx, ss[n])) { return true; } }
     return false;
 }
 
@@ -3412,8 +3430,8 @@ fn __tx_valued_reaches(cx: Cx, b: ValuedBlock): Bool {
  * do. A `@ctl` one that never resumes leaves its continuation as it is: it may
  * have kept it to resume later.
  */
-fn __tx_discontinuing(clauses: List<HandlerClause>, answer: Option<TypeExpr>): List<HandlerClause> {
-    var out: List<HandlerClause> = [];
+fn __tx_discontinuing(clauses: List<HandlerClause>, answer: Option<TypeExpr>): mut List<HandlerClause> {
+    var mut out: List<HandlerClause> = [];
     for (c in clauses) {
         match c {
             HandlerClause.Bound(label, h, value) => {
@@ -3425,7 +3443,7 @@ fn __tx_discontinuing(clauses: List<HandlerClause>, answer: Option<TypeExpr>): L
                                     Option.Some(record) => {
                                         match record.kind {
                                             ExprKind.Record(fields) => {
-                                                var methods: List<FieldInit> = [];
+                                                var mut methods: List<FieldInit> = [];
                                                 for (f in fields) {
                                                     methods.push(FieldInit { name: f.name, value: __tx_dropping(label, f.name, f.value, answer) });
                                                 }
@@ -3452,15 +3470,15 @@ fn __tx_discontinuing(clauses: List<HandlerClause>, answer: Option<TypeExpr>): L
 
 /** A handler's method handed what `__tx_method_shape` or `__tx_abort_shape` lists after its operation's parameters. */
 fn __tx_method_sg(sg: Signature): Signature {
-    var marks: List<StaticParam> = [StaticParam { name: handed_method_marker(), ty: Option.None, pack: false }];
+    var mut marks: List<StaticParam> = [StaticParam { name: handed_method_marker(), ty: Option.None, pack: false }];
     for (p in sg.static_params) { marks.push(p); }
     return Signature { ret: sg.ret, row: sg.row, static_params: marks, inline: sg.inline };
 }
 
 /** `answer` is what the run answers, where it is written: what unwinding answers too. */
 fn __tx_dropping(label: Name, method: Name, m: Expr, answer: Option<TypeExpr>): Expr {
-    var aborts = false;
-    var arity = 0;
+    var mut aborts = false;
+    var mut arity = 0;
     match operation_in(label, method) {
         Option.Some(op) => {
             if (!op.takes_control) { return m; }
@@ -3471,7 +3489,7 @@ fn __tx_dropping(label: Name, method: Name, m: Expr, answer: Option<TypeExpr>): 
     }
     match m.kind {
         ExprKind.Lambda(params, sg, body) => {
-            var ps: List<Param> = [];
+            var mut ps: List<Param> = [];
             for (p in params) { ps.push(p); }
             var u = fresh("u");
             var u_ty: Option<TypeExpr> = Option.None;
@@ -3498,11 +3516,11 @@ fn __tx_dropping(label: Name, method: Name, m: Expr, answer: Option<TypeExpr>): 
  * that runs once the cleanups `k` would have reached have run.
  */
 fn __tx_discontinued_by(ss: List<Stmt>, k: Name, u: Name): List<Stmt> {
-    var out: List<Stmt> = [];
-    for (var i = 0; i < ss.len(); i += 1) {
+    var mut out: List<Stmt> = [];
+    for (var mut i = 0; i < ss.len(); i += 1) {
         if (__tx_discontinues(ss[i], k)) {
-            var rest: List<Stmt> = [];
-            for (var j = i + 1; j < ss.len(); j += 1) { rest.push(ss[j]); }
+            var mut rest: List<Stmt> = [];
+            for (var mut j = i + 1; j < ss.len(); j += 1) { rest.push(ss[j]); }
             var then = __tx_unit_lambda(__tx_discontinued_by(rest, k, u));
             out.push(__tx_restmt(ss[i], StmtKind.Return(Option.Some(__tx_call(__tx_var(u), [then, Expr.of(ExprKind.Int(0))])))));
             return out;
@@ -3518,17 +3536,16 @@ fn __tx_discontinued_stmt(s: Stmt, k: Name, u: Name): Stmt {
     match s.kind {
         StmtKind.Block(body) => { return __tx_restmt(s, StmtKind.Block(__tx_discontinued_by(body, k, u))); }
         StmtKind.If(c, t, e) => {
-            var otherwise: Option<Stmt> = Option.None;
-            match e {
-                Option.Some(x) => { otherwise = Option.Some(within(x)); }
-                _ => {}
-            }
+            var otherwise: Option<Stmt> = match e {
+                Option.Some(x) => Option.Some(within(x)),
+                _ => Option.None,
+            };
             return __tx_restmt(s, StmtKind.If(fe(c), within(t), otherwise));
         }
         StmtKind.While(c, b) => { return __tx_restmt(s, StmtKind.While(fe(c), within(b))); }
         StmtKind.ForIn(ns, over, b) => { return __tx_restmt(s, StmtKind.ForIn(ns, fe(over), within(b))); }
         StmtKind.Match(x, arms) => {
-            var out: List<MatchArm> = [];
+            var mut out: List<MatchArm> = [];
             for (a in arms) { out.push(MatchArm { pattern: a.pattern, body: __tx_discontinued_by(a.body, k, u) }); }
             return __tx_restmt(s, StmtKind.Match(fe(x), out));
         }
@@ -3576,7 +3593,7 @@ fn __tx_mentions_all(ss: List<Stmt>, n: Name): Bool {
 }
 
 fn __tx_mentions_stmt(s: Stmt, n: Name): Bool {
-    var found = false;
+    var mut found = false;
     __tx_stmt_map(s, (e: Expr) => {
         if (__tx_mentions(e, n)) { found = true; }
         return e;
@@ -3636,8 +3653,8 @@ fn __tx_type_in_all(ss: List<Stmt>, n: Name): Option<TypeExpr> {
 }
 
 fn __tx_type_in_stmt(s: Stmt, n: Name): Option<TypeExpr> {
-    var found: Option<TypeExpr> = Option.None;
-    var keep = (t: Option<TypeExpr>) => {
+    var mut found: Option<TypeExpr> = Option.None;
+    var keep = (t: mut Option<TypeExpr>) => {
         match found {
             Option.None => { found = t; }
             _ => {}
@@ -3733,6 +3750,9 @@ fn __tx_children(e: Expr): List<Expr> {
         ExprKind.Tuple(items) => { return items; }
         ExprKind.TupleGet(t, _) => { return [t]; }
         ExprKind.Spread(a) => { return [a]; }
+        ExprKind.Ref(_, t) => { return [t]; }
+        ExprKind.Deref(t) => { return [t]; }
+        ExprKind.DerefAssign(t, v) => { return [t, v]; }
         ExprKind.Record(fields) => { return __tx_values_of(fields); }
         ExprKind.Field(r, _) => { return [r]; }
         ExprKind.FieldAssign(r, _, v) => { return [r, v]; }
@@ -3755,12 +3775,12 @@ fn __tx_children(e: Expr): List<Expr> {
 /** `e` with `f` applied to each expression `__tx_children` gives of it. */
 fn __tx_map(e: Expr, f: (Expr) -> Expr): Expr {
     var all = (es: List<Expr>) => {
-        var out: List<Expr> = [];
+        var mut out: List<Expr> = [];
         for (x in es) { out.push(f(x)); }
         return out;
     };
     var inits = (fields: List<FieldInit>) => {
-        var out: List<FieldInit> = [];
+        var mut out: List<FieldInit> = [];
         for (x in fields) { out.push(FieldInit { name: x.name, value: f(x.value) }); }
         return out;
     };
@@ -3781,6 +3801,9 @@ fn __tx_map(e: Expr, f: (Expr) -> Expr): Expr {
         ExprKind.Tuple(items) => { return __tx_rebuilt(e, ExprKind.Tuple(all(items))); }
         ExprKind.TupleGet(t, i) => { return __tx_rebuilt(e, ExprKind.TupleGet(f(t), i)); }
         ExprKind.Spread(a) => { return __tx_rebuilt(e, ExprKind.Spread(f(a))); }
+        ExprKind.Ref(m, t) => { return __tx_rebuilt(e, ExprKind.Ref(m, f(t))); }
+        ExprKind.Deref(t) => { return __tx_rebuilt(e, ExprKind.Deref(f(t))); }
+        ExprKind.DerefAssign(t, v) => { return __tx_rebuilt(e, ExprKind.DerefAssign(f(t), f(v))); }
         ExprKind.Record(fields) => { return __tx_rebuilt(e, ExprKind.Record(inits(fields))); }
         ExprKind.Field(r, n) => { return __tx_rebuilt(e, ExprKind.Field(f(r), n)); }
         ExprKind.FieldAssign(r, n, v) => { return __tx_rebuilt(e, ExprKind.FieldAssign(f(r), n, f(v))); }
@@ -3812,16 +3835,15 @@ fn __tx_stmt_map(s: Stmt, fe: (Expr) -> Expr, fs: (Stmt) -> Stmt): Stmt {
         StmtKind.Let(x, ty, init) => { return __tx_restmt(s, StmtKind.Let(x, ty, some(init))); }
         StmtKind.LetTuple(xs, e) => { return __tx_restmt(s, StmtKind.LetTuple(xs, fe(e))); }
         StmtKind.Block(ss) => {
-            var out: List<Stmt> = [];
+            var mut out: List<Stmt> = [];
             for (x in ss) { out.push(fs(x)); }
             return __tx_restmt(s, StmtKind.Block(out));
         }
         StmtKind.If(c, t, e) => {
-            var otherwise: Option<Stmt> = Option.None;
-            match e {
-                Option.Some(x) => { otherwise = Option.Some(fs(x)); }
-                _ => {}
-            }
+            var otherwise: Option<Stmt> = match e {
+                Option.Some(x) => Option.Some(fs(x)),
+                _ => Option.None,
+            };
             return __tx_restmt(s, StmtKind.If(fe(c), fs(t), otherwise));
         }
         StmtKind.While(c, b) => { return __tx_restmt(s, StmtKind.While(fe(c), fs(b))); }
@@ -3829,9 +3851,9 @@ fn __tx_stmt_map(s: Stmt, fe: (Expr) -> Expr, fs: (Stmt) -> Stmt): Stmt {
         StmtKind.Return(value) => { return __tx_restmt(s, StmtKind.Return(some(value))); }
         StmtKind.Defer(d) => { return __tx_restmt(s, StmtKind.Defer(fs(d))); }
         StmtKind.Match(x, arms) => {
-            var out: List<MatchArm> = [];
+            var mut out: List<MatchArm> = [];
             for (a in arms) {
-                var body: List<Stmt> = [];
+                var mut body: List<Stmt> = [];
                 for (b in a.body) { body.push(fs(b)); }
                 out.push(MatchArm { pattern: a.pattern, body: body });
             }
@@ -3848,15 +3870,15 @@ fn __tx_tail(stmts: List<Stmt>, value: Expr): Tail { return Tail { stmts: stmts,
 fn __tx_done(stmts: List<Stmt>): Tail { return Tail { stmts: stmts, value: Option.None }; }
 
 fn __tx_prepend(before: List<Stmt>, t: Tail): Tail {
-    var stmts: List<Stmt> = [];
+    var mut stmts: List<Stmt> = [];
     for (s in before) { stmts.push(s); }
     for (s in t.stmts) { stmts.push(s); }
     return Tail { stmts: stmts, value: t.value };
 }
 
 /** A tail as a function's body: its statements, then its value returned. */
-fn __tx_body(t: Tail): List<Stmt> {
-    var stmts: List<Stmt> = [];
+fn __tx_body(t: Tail): mut List<Stmt> {
+    var mut stmts: List<Stmt> = [];
     for (s in t.stmts) { stmts.push(s); }
     match t.value {
         Option.Some(v) => { stmts.push(Stmt.of(StmtKind.Return(Option.Some(v)))); }
@@ -3943,7 +3965,7 @@ fn __tx_literal(e: Expr): Bool {
     }
 }
 
-fn __tx_call(f: Expr, args: List<Expr>): Expr { return Expr.of(ExprKind.Call(f, args)); }
+fn __tx_call(f: Expr, args: List<Expr>): mut Expr { return Expr.of(ExprKind.Call(f, args)); }
 
 fn __tx_call_at(original: Expr, f: Expr, args: List<Expr>): Expr { return Expr { kind: ExprKind.Call(f, args), span: original.span, ty: Option.None }; }
 
@@ -3952,38 +3974,38 @@ fn __tx_rebuilt(e: Expr, kind: ExprKind): Expr { return Expr { kind: kind, span:
 fn __tx_restmt(s: Stmt, kind: StmtKind): Stmt { return Stmt { kind: kind, span: s.span }; }
 
 fn __tx_cons(x: Expr, xs: List<Expr>): List<Expr> {
-    var out = [x];
+    var mut out = [x];
     for (e in xs) { out.push(e); }
     return out;
 }
 
 fn __tx_cons_name(x: Name, xs: List<Name>): List<Name> {
-    var out = [x];
+    var mut out = [x];
     for (n in xs) { out.push(n); }
     return out;
 }
 
-fn __tx_snoc(xs: List<Expr>, x: Expr): List<Expr> {
-    var out: List<Expr> = [];
+fn __tx_snoc(xs: List<Expr>, x: Expr): mut List<Expr> {
+    var mut out: List<Expr> = [];
     for (e in xs) { out.push(e); }
     out.push(x);
     return out;
 }
 
 fn __tx_from(xs: List<Expr>, start: Int): List<Expr> {
-    var out: List<Expr> = [];
-    for (var i = start; i < xs.len(); i += 1) { out.push(xs[i]); }
+    var mut out: List<Expr> = [];
+    for (var mut i = start; i < xs.len(); i += 1) { out.push(xs[i]); }
     return out;
 }
 
 fn __tx_values_of(fields: List<FieldInit>): List<Expr> {
-    var out: List<Expr> = [];
+    var mut out: List<Expr> = [];
     for (f in fields) { out.push(f.value); }
     return out;
 }
 
 fn __tx_fields(fields: List<FieldInit>, values: List<Expr>): List<FieldInit> {
-    var out: List<FieldInit> = [];
-    for (var i = 0; i < fields.len(); i += 1) { out.push(FieldInit { name: fields[i].name, value: values[i] }); }
+    var mut out: List<FieldInit> = [];
+    for (var mut i = 0; i < fields.len(); i += 1) { out.push(FieldInit { name: fields[i].name, value: values[i] }); }
     return out;
 }

@@ -1,9 +1,9 @@
-for (var i = 0; i < 5; i++) {
+for (var mut i = 0; i < 5; i++) {
     print(i);
 }
 
-var sum = 0;
-for (var j = 1; j <= 4; j++) {
+var mut sum = 0;
+for (var mut j = 1; j <= 4; j++) {
     sum += j;
 }
 print(sum);

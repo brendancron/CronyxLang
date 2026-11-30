@@ -11,7 +11,7 @@ var ret = run<String> {
 } handle<Effect> {
     fn log(msg) { print(msg); }
     fn choose(options, k) {
-        var last = "";
+        var mut last = "";
         for (x in options) { last = k(x); }
         return last;
     }

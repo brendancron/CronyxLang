@@ -1,6 +1,6 @@
 fn main() {
-    var ping: (Int) -> Int = (n) => n;
-    var pong: (Int) -> Int = (n) => n;
+    var mut ping: (Int) -> Int = (n) => n;
+    var mut pong: (Int) -> Int = (n) => n;
     ping = (n) => {
         if (n == 0) { return 0; }
         return pong(n - 1);
@@ -12,8 +12,8 @@ fn main() {
     print(ping(1000000));
     print(ping(1000001));
 
-    var steps = 0;
-    var walk: (Int) -> Unit = (n) => {};
+    var mut steps = 0;
+    var mut walk: (Int) -> Unit = (n) => {};
     walk = (n) => {
         if (n > 0) {
             steps = steps + 1;

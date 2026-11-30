@@ -26,7 +26,7 @@ impl Map<K, V> {
 
     /** Whether the map holds this key. */
     fn contains(self, key: K): Bool {
-        var i = 0;
+        var mut i = 0;
         while (i < self.entries.len()) {
             if (self.entries[i].0 == key) {
                 return true;
@@ -43,7 +43,7 @@ impl Map<K, V> {
      * because a map holding an `Option` would then answer with two of them.
      */
     fn get_or(self, key: K, fallback: V): V {
-        var i = 0;
+        var mut i = 0;
         while (i < self.entries.len()) {
             if (self.entries[i].0 == key) {
                 return self.entries[i].1;
@@ -54,8 +54,8 @@ impl Map<K, V> {
     }
 
     /** Sets the key's value, replacing whatever it had. */
-    fn insert(self, key: K, value: V) {
-        var i = 0;
+    fn insert(mut self, key: K, value: V) {
+        var mut i = 0;
         while (i < self.entries.len()) {
             if (self.entries[i].0 == key) {
                 self.entries[i] = (key, value);
@@ -70,8 +70,8 @@ impl Map<K, V> {
 /** Each key and its value, in insertion order: `{"a": 1, "b": 2}`. */
 impl Debug for Map<K, V> {
     fn debug(self): String {
-        var parts: List<String> = ["{"];
-        var i = 0;
+        var mut parts: List<String> = ["{"];
+        var mut i = 0;
         while (i < self.entries.len()) {
             if (i > 0) { parts.push(", "); }
             parts.push(debug(self.entries[i].0));
@@ -91,9 +91,9 @@ impl Display for Map<K, V> {
 
 impl FromArray<(K, V)> for Map<K, V> {
     /** The map of the pairs, later keys replacing earlier ones. */
-    fn from_array(pairs: Array<(K, V)>): Map<K, V> {
-        var out = Map { entries: [] };
-        var i = 0;
+    fn from_array(pairs: Array<(K, V)>): mut Map<K, V> {
+        var mut out = Map { entries: [] };
+        var mut i = 0;
         while (i < pairs.len()) {
             out.insert(pairs[i].0, pairs[i].1);
             i = i + 1;

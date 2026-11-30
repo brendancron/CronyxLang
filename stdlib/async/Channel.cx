@@ -38,7 +38,7 @@ type Channel<T> {
 }
 
 /** A channel holding at most `capacity` values. Panics unless `capacity` is at least 1. */
-fn channel<T>(capacity: Int): Channel<T> {
+fn channel<T>(capacity: Int): mut Channel<T> {
     if (capacity < 1) { panic("a channel holds at least one value"); }
     return Channel { items: [], head: 0, capacity: capacity, closed: false, readers: [], writers: [] };
 }
@@ -52,7 +52,7 @@ type Case<R> {
 
 impl Channel<T> {
     /** Puts a value at the back, waiting for room while the channel is full. Panics if it is closed. */
-    fn send(self, value: T): <Async> Unit {
+    fn send(mut self, value: T): <Async> Unit {
         while (self.len() >= self.capacity && !self.closed) {
             park((wake: () -> Unit) => { self.writers.push(wake); });
         }
@@ -114,7 +114,7 @@ impl Channel<T> {
         };
     }
 
-    fn __put(self, value: T) {
+    fn __put(mut self, value: T) {
         if (self.closed) { panic("sent on a closed channel"); }
         self.items.push(value);
         __wake_all(self.readers);

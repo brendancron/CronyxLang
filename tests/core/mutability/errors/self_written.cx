@@ -1,0 +1,5 @@
+type Tally { n: Int }
+
+impl Tally {
+    fn bump(self) { self.n = self.n + 1; }
+}

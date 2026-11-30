@@ -80,6 +80,15 @@ let facts body =
       | `Assign (n, _) ->
         Hashtbl.replace f.named n ();
         Hashtbl.replace f.assigned n ()
+      (* A write through the reference changes the variable. *)
+      | `Ref (_, target) ->
+        let rec root (e : resolved_expr) =
+          match e.it with
+          | `Var n -> Hashtbl.replace f.assigned n ()
+          | `Field (t, _) | `Tuple_get (t, _) -> root t
+          | _ -> ()
+        in
+        root target
       | `Lambda (ps, _, _) -> params ps
       | _ -> ())
     ~stmt:(fun s ->
@@ -381,6 +390,14 @@ let reads_first names (e : resolved_expr) =
     | `Array_set (a, b, c) ->
       all [ a; b; c ];
       changed := true
+    | `Deref_assign (a, b) ->
+      all [ a; b ];
+      changed := true
+    | `Ref (_, a) -> go a
+    (* What it reads may be one of [names], reached another way. *)
+    | `Deref a ->
+      go a;
+      if !changed then ok := false
     | `Binop (_, a, b) | `And (a, b) | `Or (a, b) | `Array_get (a, b) | `Str_get (a, b) | `Array_new (a, b) ->
       all [ a; b ]
     | `Unop (_, a) | `Tuple_get (a, _) | `Field (a, _) | `Str_len a | `Array_len a -> go a
@@ -520,6 +537,8 @@ let first_effect_after name (e : resolved_expr) =
     | `Assign (_, v) -> then_own true [ v ]
     | `Field_assign (a, _, b) -> then_own true [ a; b ]
     | `Array_set (a, b, c) -> then_own true [ a; b; c ]
+    | `Deref_assign (a, b) -> then_own true [ a; b ]
+    | `Ref (_, a) | `Deref a -> then_own false [ a ]
     | `Binop ((Div | Mod), a, b) | `Array_get (a, b) | `Str_get (a, b) | `Array_new (a, b) -> then_own true [ a; b ]
     | `Binop (_, a, b) | `And (a, b) | `Or (a, b) -> then_own false [ a; b ]
     | `Unop (_, a) | `Tuple_get (a, _) | `Field (a, _) | `Str_len a | `Array_len a -> then_own false [ a ]
@@ -669,6 +688,9 @@ let in_order (e : resolved_expr) : resolved_expr list option =
   | `Assign (_, v) -> Some [ v ]
   | `Field_assign (a, _, b) -> Some [ a; b ]
   | `Array_set (a, b, c) -> Some [ a; b; c ]
+  | `Deref_assign (a, b) -> Some [ a; b ]
+  | `Deref a -> Some [ a ]
+  | `Ref _ -> None
   | `Binop (_, a, b) | `And (a, b) | `Or (a, b) | `Array_get (a, b) | `Str_get (a, b) | `Array_new (a, b) ->
     Some [ a; b ]
   | `Unop (_, a) | `Tuple_get (a, _) | `Field (a, _) | `Str_len a | `Array_len a -> Some [ a ]

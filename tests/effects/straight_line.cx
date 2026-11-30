@@ -31,7 +31,7 @@ var answers = run<String> {
 } handle<Effect> {
     fn log(msg) { print("log: " + msg); }
     fn choose(options, k) {
-        var all = "";
+        var mut all = "";
         for (x in options) { all = all + "[" + k(x) + "]"; }
         return all;
     }

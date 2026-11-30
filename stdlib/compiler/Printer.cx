@@ -42,7 +42,7 @@ fn type_source(t: TypeExpr): String { return __type(t); }
 fn source(stmts: List<Stmt>): String { return __block(0, stmts); }
 
 fn __each<T>(items: List<T>, separator: String, show: (T) -> String): String {
-    var shown: List<String> = [];
+    var mut shown: List<String> = [];
     for (item in items) { shown.push(show(item)); }
     return join(shown, separator);
 }
@@ -51,7 +51,7 @@ fn __pad(depth: Int): String { return repeat("    ", depth); }
 fn __line(depth: Int, text: String): String { return __pad(depth) + text + "\n"; }
 
 fn __escaped(text: String, quote: String): String {
-    var out = text.replace("\\", "\\\\");
+    var mut out = text.replace("\\", "\\\\");
     out = out.replace(quote, "\\" + quote);
     out = out.replace("\n", "\\n");
     out = out.replace("\t", "\\t");
@@ -121,8 +121,32 @@ fn __type(t: TypeExpr): String {
             if (row.len() == 0) { return "<>"; }
             return "<" + __each(row, ", ", __applied) + ">";
         }
+        TypeKind.Reference(m, inner) => {
+            if (m) { return "&mut " + __type(inner); }
+            return "&" + __type(inner);
+        }
+        TypeKind.Mut(inner) => { return "mut " + __type(inner); }
     }
     return "";
+}
+
+fn __let_name(n: Name, ty: Option<TypeExpr>): String {
+    match ty {
+        Option.Some(t) => {
+            match t.kind {
+                TypeKind.Mut(held) => {
+                    match held.kind {
+                        TypeKind.Named(h) => { if (str(h) == "_") { return "mut " + str(n); } }
+                        _ => {}
+                    }
+                    return "mut " + str(n) + ": " + __type(held);
+                }
+                _ => {}
+            }
+        }
+        Option.None => {}
+    }
+    return str(n) + __annotation(ty);
 }
 
 fn __field_type(f: FieldType): String { return str(f.name) + ": " + __type(f.ty); }
@@ -135,12 +159,29 @@ fn __annotation(t: Option<TypeExpr>): String {
     return "";
 }
 
-fn __param(p: Param): String { return str(p.name) + __annotation(p.ty); }
+fn __param(p: Param): String {
+    if (str(p.name) == "self") {
+        match p.ty {
+            Option.Some(t) => {
+                match t.kind {
+                    TypeKind.Reference(m, _) => {
+                        if (m) { return "&mut self"; }
+                        return "&self";
+                    }
+                    TypeKind.Mut(_) => { return "mut self"; }
+                    _ => {}
+                }
+            }
+            Option.None => {}
+        }
+    }
+    return str(p.name) + __annotation(p.ty);
+}
 
 fn __static_params(ps: List<StaticParam>): String {
     if (ps.len() == 0) { return ""; }
     return "<" + __each(ps, ", ", (p: StaticParam) => {
-        var dots = "";
+        var mut dots = "";
         if (p.pack) { dots = "..."; }
         return dots + str(p.name) + __annotation(p.ty);
     }) + ">";
@@ -149,7 +190,7 @@ fn __static_params(ps: List<StaticParam>): String {
 fn __type_params(ps: List<TypeParam>): String {
     if (ps.len() == 0) { return ""; }
     return "<" + __each(ps, ", ", (p: TypeParam) => {
-        var dots = "";
+        var mut dots = "";
         if (p.pack) { dots = "..."; }
         return dots + str(p.name) + __annotation(p.ty);
     }) + ">";
@@ -166,7 +207,7 @@ fn __signature(sg: Signature): String {
     match sg.ret {
         Option.None => { return ""; }
         Option.Some(ret) => {
-            var row = "";
+            var mut row = "";
             match sg.row {
                 Option.Some(r) => { row = __row(r); }
                 Option.None => {}
@@ -216,6 +257,12 @@ fn __expr(e: Expr): String {
         }
         ExprKind.Tuple(items) => { return "(" + __each(items, ", ", __expr) + ")"; }
         ExprKind.TupleGet(target, at) => { return __expr(target) + "." + str(at); }
+        ExprKind.Ref(m, target) => {
+            if (m) { return "(&mut " + __expr(target) + ")"; }
+            return "(&" + __expr(target) + ")";
+        }
+        ExprKind.Deref(target) => { return __expr(target) + ".*"; }
+        ExprKind.DerefAssign(target, v) => { return __expr(target) + ".* = " + __expr(v); }
         ExprKind.Spread(inner) => { return "..." + __expr(inner); }
         ExprKind.Record(fields) => { return "{ " + __each(fields, ", ", __field_init) + " }"; }
         ExprKind.Field(target, label) => { return __expr(target) + "." + str(label); }
@@ -225,7 +272,7 @@ fn __expr(e: Expr): String {
             return str(n) + " { " + __each(fields, ", ", __field_init) + " }";
         }
         ExprKind.NewCall(n, targs, args) => {
-            var types = "";
+            var mut types = "";
             if (targs.len() > 0) { types = "<" + __each(targs, ", ", __type) + ">"; }
             return str(n) + types + "(" + __each(args, ", ", __expr) + ")";
         }
@@ -238,7 +285,7 @@ fn __expr(e: Expr): String {
             return "(" + __each(params, ", ", __param) + ")" + __signature(sg) + " => { " + __inline(body) + "}";
         }
         ExprKind.Run(ty, body, clauses) => {
-            var parts: List<String> = [__run_head(ty) + " { " + __valued(body) + " }"];
+            var mut parts: List<String> = [__run_head(ty) + " { " + __valued(body) + " }"];
             for (c in clauses) {
                 match c {
                     HandlerClause.Named(n) => { parts.push(" with " + str(n) + ";"); }
@@ -246,7 +293,7 @@ fn __expr(e: Expr): String {
                         parts.push(" handle<" + __type(handled) + "> { " + __each(defs, "", (m: MethodDef) => __method(0, m)) + "}");
                     }
                     HandlerClause.Bound(label, bound, value) => {
-                        var held = "";
+                        var mut held = "";
                         match value {
                             Option.Some(s) => { held = __stmt(0, s); }
                             Option.None => {}
@@ -287,7 +334,7 @@ fn __run_head(ty: Option<TypeExpr>): String {
 }
 
 fn __inline(body: List<Stmt>): String {
-    var parts: List<String> = [];
+    var mut parts: List<String> = [];
     for (s in body) {
         parts.push(__stmt(0, s).trim());
         parts.push(" ");
@@ -296,7 +343,7 @@ fn __inline(body: List<Stmt>): String {
 }
 
 fn __valued(b: ValuedBlock): String {
-    var out = __inline(b.stmts);
+    var mut out = __inline(b.stmts);
     match b.value {
         Option.Some(v) => { out = out + __expr(v); }
         Option.None => {}
@@ -330,7 +377,7 @@ fn __pattern(p: Pattern): String {
     match p {
         Pattern.Wild => { return "_"; }
         Pattern.Variant(t, v, bindings) => {
-            var tail = "";
+            var mut tail = "";
             match bindings {
                 Bindings.None => {}
                 Bindings.Positional(names) => { tail = "(" + __names(names) + ")"; }
@@ -348,7 +395,7 @@ fn __pattern(p: Pattern): String {
 }
 
 fn __block(depth: Int, body: List<Stmt>): String {
-    var parts: List<String> = [];
+    var mut parts: List<String> = [];
     for (s in body) { parts.push(__stmt(depth, s)); }
     return __str_join(parts.items, parts.count);
 }
@@ -379,19 +426,19 @@ fn __stmt(depth: Int, s: Stmt): String {
             return __line(depth, __expr(e) + ";");
         }
         StmtKind.Let(n, ty, init) => {
-            var value = "";
+            var mut value = "";
             match init {
                 Option.Some(v) => { value = " = " + __expr(v); }
                 Option.None => {}
             }
-            return __line(depth, "var " + str(n) + __annotation(ty) + value + ";");
+            return __line(depth, "var " + __let_name(n, ty) + value + ";");
         }
         StmtKind.LetTuple(names, init) => {
             return __line(depth, "var (" + __names(names) + ") = " + __expr(init) + ";");
         }
         StmtKind.Block(body) => { return __line(depth, "{") + __block(depth + 1, body) + __line(depth, "}"); }
         StmtKind.If(cond, then_branch, else_branch) => {
-            var out = __line(depth, "if (" + __expr(cond) + ") {") + __nested(depth, then_branch);
+            var mut out = __line(depth, "if (" + __expr(cond) + ") {") + __nested(depth, then_branch);
             match else_branch {
                 Option.Some(other) => { out = out + __line(depth, "} else {") + __nested(depth, other); }
                 Option.None => {}
@@ -402,17 +449,17 @@ fn __stmt(depth: Int, s: Stmt): String {
             return __line(depth, "while (" + __expr(cond) + ") {") + __nested(depth, body) + __line(depth, "}");
         }
         StmtKind.For(init, cond, step, body) => {
-            var head = ";";
+            var mut head = ";";
             match init {
                 Option.Some(i) => { head = __stmt(0, i).trim(); }
                 Option.None => {}
             }
-            var test = "";
+            var mut test = "";
             match cond {
                 Option.Some(c) => { test = __expr(c); }
                 Option.None => {}
             }
-            var next = "";
+            var mut next = "";
             match step {
                 Option.Some(st) => { next = __expr(st); }
                 Option.None => {}
@@ -420,7 +467,7 @@ fn __stmt(depth: Int, s: Stmt): String {
             return __line(depth, "for (" + head + " " + test + "; " + next + ") {") + __nested(depth, body) + __line(depth, "}");
         }
         StmtKind.ForIn(names, over, body) => {
-            var bound = __names(names);
+            var mut bound = __names(names);
             if (names.len() != 1) { bound = "(" + bound + ")"; }
             return __line(depth, "for (" + bound + " in " + __expr(over) + ") {") + __nested(depth, body) + __line(depth, "}");
         }
@@ -434,7 +481,7 @@ fn __stmt(depth: Int, s: Stmt): String {
         StmtKind.Continue => { return __line(depth, "continue;"); }
         StmtKind.Defer(inner) => { return __line(depth, "defer {") + __nested(depth, inner) + __line(depth, "}"); }
         StmtKind.Match(scrutinee, arms) => {
-            var parts: List<String> = [__line(depth, "match " + __expr(scrutinee) + " {")];
+            var mut parts: List<String> = [__line(depth, "match " + __expr(scrutinee) + " {")];
             for (a in arms) {
                 parts.push(__line(depth + 1, __pattern(a.pattern) + " => {"));
                 parts.push(__block(depth + 2, a.body));
@@ -456,8 +503,8 @@ fn __stmt(depth: Int, s: Stmt): String {
 
 // Each clause reopens the brace the last one closed.
 fn __handlers(depth: Int, clauses: List<HandlerClause>): String {
-    var parts: List<String> = [];
-    var closed = true;
+    var mut parts: List<String> = [];
+    var mut closed = true;
     for (c in clauses) {
         match c {
             HandlerClause.Named(n) => {
@@ -512,7 +559,7 @@ fn __doc(a: Attribute): Option<String> {
 fn __doc_comment(depth: Int, text: String): String {
     var lines = text.split('\n');
     if (lines.len() == 1) { return __line(depth, "/** " + text + " */"); }
-    var parts: List<String> = [__line(depth, "/**")];
+    var mut parts: List<String> = [__line(depth, "/**")];
     for (l in lines) {
         if (l == "") { parts.push(__line(depth, " *")); } else { parts.push(__line(depth, " * " + l)); }
     }
@@ -521,13 +568,13 @@ fn __doc_comment(depth: Int, text: String): String {
 }
 
 fn __attribute(a: Attribute): String {
-    var args = "";
+    var mut args = "";
     if (a.args.len() > 0) { args = "(" + __each(a.args, ", ", __attr_arg) + ")"; }
     return "@" + str(a.name) + args;
 }
 
 fn __attrs(depth: Int, attrs: List<Attribute>): String {
-    var parts: List<String> = [];
+    var mut parts: List<String> = [];
     for (a in attrs) {
         match __doc(a) {
             Option.Some(text) => { parts.push(__doc_comment(depth, text)); }
@@ -540,8 +587,8 @@ fn __attrs(depth: Int, attrs: List<Attribute>): String {
 // On the member's own line, so a doc comment goes above it and takes the
 // member's indent with it.
 fn __member_attrs(depth: Int, attrs: List<Attribute>): String {
-    var above: List<String> = [];
-    var inline: List<String> = [];
+    var mut above: List<String> = [];
+    var mut inline: List<String> = [];
     for (a in attrs) {
         match __doc(a) {
             Option.Some(text) => { above.push(__doc_comment(depth, text)); }
@@ -567,12 +614,12 @@ fn __decl(depth: Int, d: Decl): String {
         DeclKind.Trait(t) => { return head + __trait_decl(depth, t, []); }
         DeclKind.TraitWithMembers(t, metas) => { return head + __trait_decl(depth, t, metas); }
         DeclKind.Impl(i) => {
-            var implements = "";
+            var mut implements = "";
             match i.implements {
                 Option.Some(t) => { implements = __applied(t) + " for "; }
                 Option.None => {}
             }
-            var parts: List<String> = [head, __line(depth, "impl " + implements + str(i.target) + __type_params(i.params) + " {")];
+            var mut parts: List<String> = [head, __line(depth, "impl " + implements + str(i.target) + __type_params(i.params) + " {")];
             for (a in i.assoc) {
                 parts.push(__member_attrs(depth + 1, a.attrs) + "type " + str(a.name) + " = " + __type(a.ty) + ";\n");
             }
@@ -587,11 +634,11 @@ fn __decl(depth: Int, d: Decl): String {
 }
 
 fn __trait_decl(depth: Int, t: TraitDecl, metas: List<Stmt>): String {
-    var params = "";
+    var mut params = "";
     if (t.params.len() > 0) { params = "<" + __names(t.params) + ">"; }
-    var supers = "";
+    var mut supers = "";
     if (t.supers.len() > 0) { supers = ": " + __each(t.supers, ", ", __applied); }
-    var parts: List<String> = [__line(depth, "trait " + str(t.name) + params + supers + " {")];
+    var mut parts: List<String> = [__line(depth, "trait " + str(t.name) + params + supers + " {")];
     for (a in t.assoc) { parts.push(__member_attrs(depth + 1, a.attrs) + "type " + str(a.name) + ";\n"); }
     for (m in t.methods) {
         parts.push(__member_attrs(depth + 1, m.attrs) + "fn " + str(m.name) + __static_params(m.signature.static_params) + "(" + __each(m.params, ", ", __param) + ")" + __signature(m.signature) + ";\n");
@@ -615,25 +662,25 @@ fn __import(i: Import): String {
 }
 
 fn __type_decl(depth: Int, t: TypeDecl, members: List<Stmt>): String {
-    var head = "type ";
+    var mut head = "type ";
     if (t.flat) { head = "flat type "; }
-    var out = __line(depth, head + str(t.name) + __type_params(t.params) + " {");
-    var parts: List<String> = [];
+    var mut out = __line(depth, head + str(t.name) + __type_params(t.params) + " {");
+    var mut parts: List<String> = [];
     match t.body {
         TypeBody.Fields(fields) => {
             for (f in fields) { parts.push(__member_attrs(depth + 1, f.attrs) + str(f.name) + ": " + __type(f.ty)); }
         }
         TypeBody.Variants(variants) => {
             for (v in variants) {
-                var params = "";
+                var mut params = "";
                 if (v.params.len() > 0) { params = "<" + __names(v.params) + ">"; }
-                var payload = "";
+                var mut payload = "";
                 match v.payload {
                     Payload.None => {}
                     Payload.Positional(items) => { payload = "(" + __each(items, ", ", __type) + ")"; }
                     Payload.Named(fields) => { payload = " { " + __each(fields, ", ", __field_type) + " }"; }
                 }
-                var result = "";
+                var mut result = "";
                 match v.result {
                     Option.Some(r) => { result = " -> " + __type(r); }
                     Option.None => {}

@@ -1,0 +1,12 @@
+var mut c = 0;
+var r: &mut Int = (&mut c);
+r.* = (r.* + 1);
+
+fn bump(&mut self, by: Int) {
+    self.n += by;
+}
+
+fn read(&self): Int {
+    return self.n;
+}
+

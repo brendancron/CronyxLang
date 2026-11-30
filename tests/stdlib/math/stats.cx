@@ -36,8 +36,8 @@ print(unsorted);
 // Near 1e9 the squares outrun a float's digits, and summing them goes wrong.
 var big: List<Float> = [1000000004.0, 1000000007.0, 1000000013.0, 1000000016.0];
 print(variance(big));
-var sum = 0.0;
-var squares = 0.0;
+var mut sum = 0.0;
+var mut squares = 0.0;
 for (x in big) {
     sum = sum + x;
     squares = squares + x * x;

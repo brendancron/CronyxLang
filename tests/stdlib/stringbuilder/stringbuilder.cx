@@ -1,6 +1,6 @@
 import "std/text/StringBuilder";
 
-var sb = StringBuilder.new();
+var mut sb = StringBuilder.new();
 sb.append("hello");
 sb.append(", ");
 sb.append("world");

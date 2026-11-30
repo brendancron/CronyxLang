@@ -25,10 +25,10 @@ let list f items =
 
 let option f = function
   | None -> Value.Variant (Some Core.option, "None", [])
-  | Some x -> Value.Variant (Some Core.option, "Some", [ "0", f x ])
+  | Some x -> Value.Variant (Some Core.option, "Some", [ "0", ref (f x) ])
 
 let variant ty_name label values =
-  Value.Variant (ty ty_name, label, List.mapi (fun i v -> string_of_int i, v) values)
+  Value.Variant (ty ty_name, label, List.mapi (fun i v -> string_of_int i, ref v) values)
 
 let record ty_name fields = Value.Record (ty ty_name, List.map (fun (l, v) -> l, ref v) fields)
 let span s = Value.Span s
@@ -54,7 +54,7 @@ let attr_arg (a : Ast.attr_arg) =
     | Ast.A_float f -> "Float", Value.Float f
     | Ast.A_bool b -> "Bool", bool b
   in
-  Value.Variant (Some Core.attr_arg, label, [ "0", v ])
+  Value.Variant (Some Core.attr_arg, label, [ "0", ref v ])
 
 let attribute (a : Ast.attr) =
   record "Attribute" [ "name", name a.Ast.a_name; "args", list attr_arg a.Ast.a_args; "span", span a.Ast.a_span ]
@@ -76,6 +76,8 @@ let rec type_expr (t : Ast.type_expr) =
     | Ast.Ty_assoc (owner, member) -> k "Assoc" [ type_expr owner; name member ]
     | Ast.Ty_bind (n, t) -> k "Bind" [ name n; type_expr t ]
     | Ast.Ty_row r -> k "Row" [ row r ]
+    | Ast.Ty_ref (mut, t) -> k "Reference" [ bool mut; type_expr t ]
+    | Ast.Ty_mut t -> k "Mut" [ type_expr t ]
   in
   node "TypeExpr" kind t.Ast.span
 
@@ -240,6 +242,9 @@ and written_expr (e : Ast.expr) : Value.value =
     | `Tuple items -> k "Tuple" [ list expr items ]
     | `Tuple_get (t, i) -> k "TupleGet" [ expr t; int i ]
     | `Spread inner -> k "Spread" [ expr inner ]
+    | `Ref (mut, inner) -> k "Ref" [ bool mut; expr inner ]
+    | `Deref inner -> k "Deref" [ expr inner ]
+    | `Deref_assign (inner, v) -> k "DerefAssign" [ expr inner; expr v ]
     | `Record_lit fields -> k "Record" [ field_inits fields ]
     | `Field (r, f) -> k "Field" [ expr r; name f ]
     | `Field_assign (r, f, v) -> k "FieldAssign" [ expr r; name f; expr v ]
@@ -477,7 +482,7 @@ let field label (v : Value.value) =
 
 let case (v : Value.value) =
   match v with
-  | Value.Variant (_, label, payload) -> label, List.map snd payload
+  | Value.Variant (_, label, payload) -> label, List.map (fun (_, v) -> !v) payload
   | v -> malformed "Expected a variant, found %s." (Value.type_name v)
 
 let read_name (v : Value.value) =
@@ -568,6 +573,8 @@ let rec read_type r v : Ast.type_expr =
     | "Assoc", [ o; m ] -> Ast.Ty_assoc (ty o, read_name m)
     | "Bind", [ n; t ] -> Ast.Ty_bind (read_name n, ty t)
     | "Row", [ rw ] -> Ast.Ty_row (row rw)
+    | "Reference", [ m; t ] -> Ast.Ty_ref (read_bool m, ty t)
+    | "Mut", [ t ] -> Ast.Ty_mut (ty t)
     | l, _ -> malformed "'%s' is not a type." l
   in
   { Ast.it; span = sp; ann = () }
@@ -669,6 +676,9 @@ and read_written_expr r v : Ast.expr =
     | "Tuple", [ a ] -> `Tuple (es a)
     | "TupleGet", [ t; i ] -> `Tuple_get (e t, read_int i)
     | "Spread", [ x ] -> `Spread (e x)
+    | "Ref", [ m; x ] -> `Ref (read_bool m, e x)
+    | "Deref", [ x ] -> `Deref (e x)
+    | "DerefAssign", [ x; y ] -> `Deref_assign (e x, e y)
     | "Record", [ f ] -> `Record_lit (inits f)
     | "Field", [ rc; f ] -> `Field (e rc, read_name f)
     | "FieldAssign", [ rc; f; x ] -> `Field_assign (e rc, read_name f, e x)

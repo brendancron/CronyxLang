@@ -58,7 +58,7 @@ print(Int.zero());
 print(Float.one());
 print(BigInt.zero());
 
-var floats: List<Float> = [2.0, nan(), -0.0, -infinity(), 0.0, 1.0, neg_infinity()];
+var mut floats: List<Float> = [2.0, nan(), -0.0, -infinity(), 0.0, 1.0, neg_infinity()];
 sort_by(floats, total_cmp);
 print(floats);
 

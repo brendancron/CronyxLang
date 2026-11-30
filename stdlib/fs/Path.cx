@@ -37,9 +37,9 @@ fn join(base: String, part: String): String {
 
 /** The parts between the separators, without empty ones. A root is not a part. */
 fn components(path: String): Array<String> {
-    var parts: List<String> = [];
-    var current: List<String> = [];
-    var chars = path.chars();
+    var mut parts: List<String> = [];
+    var mut current: List<String> = [];
+    var mut chars = path.chars();
     if (__root_of(path).len() == 3) { chars = chars[3:]; }
     for (c in chars) {
         if (__is_separator(c)) {
@@ -62,8 +62,8 @@ fn __root_of(path: String): String {
 }
 
 fn __joined(root: String, parts: List<String>): String {
-    var out: List<String> = [root];
-    var i = 0;
+    var mut out: List<String> = [root];
+    var mut i = 0;
     while (i < parts.len()) {
         if (i > 0) { out.push("/"); }
         out.push(parts[i]);
@@ -83,8 +83,8 @@ fn file_name(path: String): Option<String> {
 fn parent(path: String): Option<String> {
     var parts = components(path);
     if (parts.len() == 0) { return Option.None; }
-    var kept: List<String> = [];
-    var i = 0;
+    var mut kept: List<String> = [];
+    var mut i = 0;
     while (i < parts.len() - 1) {
         kept.push(parts[i]);
         i = i + 1;
@@ -98,7 +98,7 @@ fn parent(path: String): Option<String> {
 // file rather than starting an extension.
 fn __dot(name: String): Int {
     var chars = name.chars();
-    var i = chars.len() - 1;
+    var mut i = chars.len() - 1;
     while (i > 0) {
         if (chars[i] == '.') { return i; }
         i = i - 1;
@@ -139,7 +139,7 @@ fn stem(path: String): Option<String> {
  */
 fn normalize(path: String): String {
     var root = __root_of(path);
-    var kept: List<String> = [];
+    var mut kept: List<String> = [];
     for (part in components(path)) {
         if (part == "..") {
             if (kept.len() > 0 && kept[kept.len() - 1] != "..") {

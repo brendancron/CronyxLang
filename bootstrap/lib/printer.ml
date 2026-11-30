@@ -29,6 +29,8 @@ and string_of_type_expr (t : Ast.type_expr) : string =
   | Ast.Ty_name name -> name
   | Ast.Ty_assoc (owner, member) -> string_of_type_expr owner ^ "." ^ member
   | Ast.Ty_bind (bound, t) -> bound ^ " = " ^ string_of_type_expr t
+  | Ast.Ty_ref (mut, t) -> (if mut then "&mut " else "&") ^ string_of_type_expr t
+  | Ast.Ty_mut t -> "mut " ^ string_of_type_expr t
   | Ast.Ty_row row ->
     Printf.sprintf "<%s>" (String.concat ", " (List.map string_of_row_entry row))
   | Ast.Ty_variadic ({ Ast.it = Ast.Ty_spread _; _ } as held) -> string_of_type_expr held
@@ -55,7 +57,10 @@ let annotation = function
   | None -> ""
   | Some t -> ": " ^ string_of_type_expr t
 
-let string_of_param (p : Ast.param) = p.Ast.name ^ annotation p.Ast.ty
+let string_of_param (p : Ast.param) =
+  match Ast.receiver_written p with
+  | Some written -> written
+  | None -> p.Ast.name ^ annotation p.Ast.ty
 
 let rec string_of_expr (e : Ast.expr) : string =
   match e.Ast.it with
@@ -153,6 +158,9 @@ let rec string_of_expr (e : Ast.expr) : string =
     Printf.sprintf "(tuple %s)" (String.concat " " (List.map string_of_expr items))
   | `Tuple_get (t, i) -> Printf.sprintf "(get %s %d)" (string_of_expr t) i
   | `Spread inner -> Printf.sprintf "(spread %s)" (string_of_expr inner)
+  | `Ref (mut, t) -> Printf.sprintf "(%s %s)" (if mut then "ref-mut" else "ref") (string_of_expr t)
+  | `Deref t -> Printf.sprintf "(deref %s)" (string_of_expr t)
+  | `Deref_assign (t, v) -> Printf.sprintf "(deref-set %s %s)" (string_of_expr t) (string_of_expr v)
   | `Record_lit fields ->
     Printf.sprintf
       "{%s}"
@@ -359,6 +367,11 @@ let rec string_of_processed_expr (e : Ast.resolved_expr) : string =
         "(tuple %s)"
         (String.concat " " (List.map string_of_processed_expr items))
     | `Tuple_get (t, i) -> Printf.sprintf "(get %s %d)" (string_of_processed_expr t) i
+    | `Ref (mut, t) ->
+      Printf.sprintf "(%s %s)" (if mut then "ref-mut" else "ref") (string_of_processed_expr t)
+    | `Deref t -> Printf.sprintf "(deref %s)" (string_of_processed_expr t)
+    | `Deref_assign (t, v) ->
+      Printf.sprintf "(deref-set %s %s)" (string_of_processed_expr t) (string_of_processed_expr v)
     | `Record_lit fields ->
       Printf.sprintf
         "{%s}"
@@ -560,6 +573,9 @@ let rec cronyx_of_expr ?(depth = 0) (e : Ast.resolved_expr) : string =
   | `Dyn_call (receiver, name, _, xs) -> Printf.sprintf "%s.%s(%s)" (go receiver) name (args xs)
   | `Tuple items -> Printf.sprintf "(%s)" (args items)
   | `Tuple_get (t, i) -> Printf.sprintf "%s.%d" (go t) i
+  | `Ref (mut, t) -> Printf.sprintf "%s%s" (if mut then "&mut " else "&") (go t)
+  | `Deref t -> Printf.sprintf "%s.*" (go t)
+  | `Deref_assign (t, v) -> Printf.sprintf "%s.* = %s" (go t) (go v)
   | `Record_lit fields ->
     if fields = [] then "{}" else Printf.sprintf "{ %s }" (String.concat ", " (List.map (fun (l, v) -> readable l ^ ": " ^ go v) fields))
   | `Field (r, label) -> Printf.sprintf "%s.%s" (go r) (readable label)

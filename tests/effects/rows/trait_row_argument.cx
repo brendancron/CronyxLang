@@ -9,7 +9,7 @@ trait Source<T, E> {
 type Counter { n: List<Int> }
 
 impl Source<Int, <Log>> for Counter {
-    fn pull(self): <Log> Option<Int> {
+    fn pull(mut self): <Log> Option<Int> {
         emit("counter pulled");
         if (self.n[0] >= 2) { return Option.None; }
         self.n[0] = self.n[0] + 1;
@@ -25,9 +25,9 @@ impl Source<T, E> for Wrapped<T, E> {
     }
 }
 
-fn drain<S: Source<Int, E>, E>(s: S): <E> Int {
-    var total = 0;
-    var more = true;
+fn drain<S: Source<Int, E>, E>(s: mut S): <E> Int {
+    var mut total = 0;
+    var mut more = true;
     while (more) {
         match s.pull() {
             Option.Some(x) => { total = total + x; }

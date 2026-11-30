@@ -72,8 +72,8 @@ impl PartialOrd for Duration {
 // `1.5s`, `250ms`, `12us`, `0s`.
 impl Display for Duration {
     fn fmt(self): String {
-        var n = self.nanos;
-        var sign = "";
+        var mut n = self.nanos;
+        var mut sign = "";
         if (n < 0) {
             sign = "-";
             n = -n;
@@ -158,9 +158,9 @@ impl Timestamp {
         var doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
         var mp = (5 * doy + 2) / 153;
         var day = doy - (153 * mp + 2) / 5 + 1;
-        var month = mp + 3;
+        var mut month = mp + 3;
         if (mp >= 10) { month = mp - 9; }
-        var year = yoe + era * 400;
+        var mut year = yoe + era * 400;
         if (month <= 2) { year = year + 1; }
         return DateTime {
             year: year,
@@ -196,7 +196,7 @@ impl PartialOrd for Timestamp {
 impl Display for Timestamp {
     fn fmt(self): String {
         var t = self.utc();
-        var text = __padded(t.year, 4) + "-" + __padded(t.month, 2) + "-" + __padded(t.day, 2)
+        var mut text = __padded(t.year, 4) + "-" + __padded(t.month, 2) + "-" + __padded(t.day, 2)
             + "T" + __padded(t.hour, 2) + ":" + __padded(t.minute, 2) + ":" + __padded(t.second, 2);
         if (t.nanosecond != 0) {
             text = text + "." + __trimmed(__padded(t.nanosecond, 9));
@@ -238,20 +238,20 @@ fn __compare(a: Int, b: Int): Option<Ordering> {
 
 // `/` rounds towards zero, and a moment before 1970 belongs to the day before.
 fn __floor_div(a: Int, b: Int): Int {
-    var q = a / b;
+    var mut q = a / b;
     if (a % b != 0 && a < 0) { q = q - 1; }
     return q;
 }
 
 fn __padded(n: Int, width: Int): String {
-    var text = str(n);
+    var mut text = str(n);
     while (text.len() < width) { text = "0" + text; }
     return text;
 }
 
 fn __trimmed(digits: String): String {
     var chars = digits.chars();
-    var stop = chars.len();
+    var mut stop = chars.len();
     while (stop > 0 && chars[stop - 1] == '0') { stop = stop - 1; }
     return digits[0:stop];
 }

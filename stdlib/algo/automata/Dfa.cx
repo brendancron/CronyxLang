@@ -27,7 +27,7 @@ type Dfa {
     accept: List<Int>
 }
 
-fn new(start: Int): Dfa {
+fn new(start: Int): mut Dfa {
     var states: List<Int> = [start];
     var alphabet: List<Int> = [];
     var transitions: List<DfaTransition> = [];
@@ -51,7 +51,7 @@ fn dfa_step(dfa: Dfa, state: Int, symbol: Int): Int {
 }
 
 fn simulate(dfa: Dfa, input: List<Int>): Bool {
-    var current = dfa.start;
+    var mut current = dfa.start;
     for (symbol in input) {
         var next = dfa_step(dfa, current, symbol);
         if (next == no_state()) { return false; }
@@ -71,16 +71,16 @@ type SubsetState {
 fn subset_construction(nfa: Nfa): Dfa {
     var from: List<Int> = [nfa.start];
     var start_closure = epsilon_closure(nfa, from);
-    var next_id = 1;
+    var mut next_id = 1;
 
     // Built here rather than through `new`, which names the operator inside
     // the module that declares the function.
     var states: List<Int> = [0];
-    var alphabet: List<Int> = [];
+    var mut alphabet: List<Int> = [];
     var transitions: List<DfaTransition> = [];
     var accept: List<Int> = [];
     for (symbol in nfa.alphabet) { alphabet.push(symbol); }
-    var dfa = Dfa {
+    var mut dfa = Dfa {
         states: states,
         alphabet: alphabet,
         transitions: transitions,
@@ -88,18 +88,18 @@ fn subset_construction(nfa: Nfa): Dfa {
         accept: accept
     };
 
-    var state_map: List<SubsetState> = [SubsetState { id: 0, nfa_states: start_closure }];
+    var mut state_map: List<SubsetState> = [SubsetState { id: 0, nfa_states: start_closure }];
     if (any_accept(nfa, start_closure)) { dfa.accept.push(0); }
 
     // Walked by index: a state is appended once and visited once.
-    var at = 0;
+    var mut at = 0;
     while (at < state_map.len()) {
         var current = state_map[at];
         for (symbol in dfa.alphabet) {
             var closure = epsilon_closure(nfa, step(nfa, current.nfa_states, symbol));
             if (closure.len() > 0) {
                 var existing = find_state(state_map, closure);
-                var target = existing;
+                var mut target = existing;
                 if (existing == no_state()) {
                     target = next_id;
                     next_id = next_id + 1;
@@ -140,12 +140,12 @@ fn sets_equal(a: List<Int>, b: List<Int>): Bool {
 }
 
 impl Dfa {
-    fn add_state(self, id: Int) { self.states.push(id); }
-    fn add_symbol(self, symbol: Int) { self.alphabet.push(symbol); }
-    fn add_transition(self, src: Int, on: Int, to: Int) {
+    fn add_state(mut self, id: Int) { self.states.push(id); }
+    fn add_symbol(mut self, symbol: Int) { self.alphabet.push(symbol); }
+    fn add_transition(mut self, src: Int, on: Int, to: Int) {
         self.transitions.push(DfaTransition { src: src, on: on, to: to });
     }
-    fn add_accept(self, id: Int) { self.accept.push(id); }
+    fn add_accept(mut self, id: Int) { self.accept.push(id); }
     fn step(self, state: Int, symbol: Int): Int { return dfa_step(self, state, symbol); }
     fn accepts(self, input: List<Int>): Bool { return simulate(self, input); }
     fn is_accept(self, id: Int): Bool { return dfa_is_accept(self, id); }

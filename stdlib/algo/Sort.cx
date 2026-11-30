@@ -21,12 +21,12 @@
  */
 
 /** In order by `<`, keeping equal values as they were. */
-fn sort<T: PartialOrd>(xs: List<T>) {
+fn sort<T: PartialOrd>(xs: mut List<T>) {
     __merge(xs.items, xs.len(), (a, b) => { return a < b; });
 }
 
 /** In the order the comparison says, keeping equal values as they were. */
-fn sort_by<T, E>(xs: List<T>, compare: (T, T) -> <E> Ordering): <E> Unit {
+fn sort_by<T, E>(xs: mut List<T>, compare: (T, T) -> <E> Ordering): <E> Unit {
     __merge(xs.items, xs.len(), (a, b) => { return compare(a, b) == Ordering.Less; });
 }
 
@@ -73,21 +73,21 @@ fn sort_array_unstable_by<T, E>(xs: Array<T>, compare: (T, T) -> <E> Ordering): 
 // Bottom-up, alternating between the slots and a copy of them. A value from
 // the right run is taken first only when it is strictly before the left one,
 // which is what keeps equal values in order.
-fn __merge<T, E>(items: Array<T>, n: Int, before: (T, T) -> <E> Bool): <E> Unit {
+fn __merge<T, E>(items: mut Array<T>, n: Int, before: (T, T) -> <E> Bool): <E> Unit {
     if (n < 2) { return; }
-    var from = items;
-    var into = __array_copy(items, 0, n);
-    var width = 1;
+    var mut from = items;
+    var mut into = __array_copy(items, 0, n);
+    var mut width = 1;
     while (width < n) {
-        var start = 0;
+        var mut start = 0;
         while (start < n) {
-            var mid = start + width;
+            var mut mid = start + width;
             if (mid > n) { mid = n; }
-            var stop = start + 2 * width;
+            var mut stop = start + 2 * width;
             if (stop > n) { stop = n; }
-            var i = start;
-            var j = mid;
-            var k = start;
+            var mut i = start;
+            var mut j = mid;
+            var mut k = start;
             while (k < stop) {
                 if (j < stop && (i >= mid || before(from[j], from[i]))) {
                     into[k] = from[j];
@@ -100,13 +100,13 @@ fn __merge<T, E>(items: Array<T>, n: Int, before: (T, T) -> <E> Bool): <E> Unit 
             }
             start = stop;
         }
-        var swap = from;
+        var mut swap = from;
         from = into;
         into = swap;
         width = width * 2;
     }
     if (!same(from, items)) {
-        var k = 0;
+        var mut k = 0;
         while (k < n) {
             items[k] = from[k];
             k = k + 1;

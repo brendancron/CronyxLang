@@ -29,7 +29,7 @@ impl Set<T> {
     }
 
     /** Adds the value unless an equal one is already held. */
-    fn insert(self, v: T) {
+    fn insert(mut self, v: T) {
         if (!self.items.contains(v)) {
             self.items.push(v);
         }
@@ -39,8 +39,8 @@ impl Set<T> {
 /** The values in insertion order: `{1, 2, 3}`. */
 impl Debug for Set<T> {
     fn debug(self): String {
-        var parts: List<String> = ["{"];
-        var i = 0;
+        var mut parts: List<String> = ["{"];
+        var mut i = 0;
         while (i < self.items.len()) {
             if (i > 0) { parts.push(", "); }
             parts.push(debug(self.items[i]));
@@ -58,9 +58,9 @@ impl Display for Set<T> {
 
 impl FromArray<T> for Set<T> {
     /** The set of what the array holds, duplicates dropped. */
-    fn from_array(items: Array<T>): Set<T> {
-        var out = Set { items: [] };
-        var i = 0;
+    fn from_array(items: Array<T>): mut Set<T> {
+        var mut out = Set { items: [] };
+        var mut i = 0;
         while (i < items.len()) {
             out.insert(items[i]);
             i = i + 1;

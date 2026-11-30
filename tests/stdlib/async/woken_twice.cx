@@ -1,6 +1,6 @@
 import { Async, block_on, all, suspend } from "std/async/Task";
 
-var retry: List<(Int) -> Unit> = [];
+var mut retry: List<(Int) -> Unit> = [];
 
 block_on {
     all([

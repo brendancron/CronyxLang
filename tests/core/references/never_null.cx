@@ -1,0 +1,18 @@
+flat type Counter { n: Int }
+
+fn find(xs: &List<Counter>, n: Int): Option<&Counter> {
+    for (var mut i = 0; i < xs.len(); i += 1) {
+        if (xs[i].n == n) { return Option.Some(&xs[i]); }
+    }
+    return Option.None;
+}
+
+var xs: List<Counter> = [Counter { n: 1 }, Counter { n: 3 }];
+match find(&xs, 3) {
+    Option.Some(c) => print(c.n),
+    Option.None => print("none"),
+}
+match find(&xs, 4) {
+    Option.Some(c) => print(c.n),
+    Option.None => print("none"),
+}

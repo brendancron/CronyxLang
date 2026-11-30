@@ -22,7 +22,7 @@ import { encode } from "../encoding/Hex";
 
 /** The digest of the bytes. */
 fn sha1(data: Array<Byte>): Array<Byte> {
-    var hash = Sha1.new();
+    var mut hash = Sha1.new();
     hash.update(data);
     return hash.digest();
 }
@@ -39,13 +39,13 @@ type Sha1 {
 
 impl Sha1 {
     /** Nothing written yet. */
-    fn new(): Sha1 {
+    fn new(): mut Sha1 {
         var state = [1732584193, 4023233417, 2562383102, 271733878, 3285377520];
         return Sha1 { state: state, pending: [], length: 0, finished: false };
     }
 
     /** Takes in more of the message. Panics once the digest has been asked for. */
-    fn update(self, data: Array<Byte>) {
+    fn update(mut self, data: Array<Byte>) {
         if (self.finished) { panic("a Sha1 was written to after its digest was taken"); }
         for (b in data) {
             self.pending.push(b);
@@ -58,19 +58,19 @@ impl Sha1 {
     }
 
     /** The 20-byte digest of everything written. */
-    fn digest(self): Array<Byte> {
+    fn digest(mut self): Array<Byte> {
         if (!self.finished) {
             var bits = self.length * 8;
             self.update([(128).to_byte()]);
             while (self.pending.len() != 56) { self.update([(0).to_byte()]); }
-            var tail: List<Byte> = [];
-            for (var shift = 56; shift >= 0; shift -= 8) { tail.push((bits >> shift).to_byte()); }
+            var mut tail: List<Byte> = [];
+            for (var mut shift = 56; shift >= 0; shift -= 8) { tail.push((bits >> shift).to_byte()); }
             self.update(tail.items[0:8]);
             self.finished = true;
         }
-        var out = Array(20, (0).to_byte());
-        for (var i = 0; i < 5; i += 1) {
-            for (var j = 0; j < 4; j += 1) {
+        var mut out = Array(20, (0).to_byte());
+        for (var mut i = 0; i < 5; i += 1) {
+            for (var mut j = 0; j < 4; j += 1) {
                 out[i * 4 + j] = (self.state[i] >> (24 - j * 8)).to_byte();
             }
         }
@@ -78,7 +78,7 @@ impl Sha1 {
     }
 
     /** The digest as lower-case hex digits. */
-    fn hex(self): String { return encode(self.digest()); }
+    fn hex(mut self): String { return encode(self.digest()); }
 }
 
 impl Writer for Sha1 {
@@ -91,23 +91,23 @@ fn __word(n: Int): Int { return n & 4294967295; }
 
 fn __rotate_left(x: Int, n: Int): Int { return __word((x << n) | (x >> (32 - n))); }
 
-fn __block(state: Array<Int>, block: List<Byte>) {
-    var w = Array(80, 0);
-    for (var i = 0; i < 16; i += 1) {
+fn __block(state: mut Array<Int>, block: List<Byte>) {
+    var mut w = Array(80, 0);
+    for (var mut i = 0; i < 16; i += 1) {
         w[i] = (block[i * 4].to_int() << 24) | (block[i * 4 + 1].to_int() << 16)
             | (block[i * 4 + 2].to_int() << 8) | block[i * 4 + 3].to_int();
     }
-    for (var i = 16; i < 80; i += 1) {
+    for (var mut i = 16; i < 80; i += 1) {
         w[i] = __rotate_left(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
     }
-    var a = state[0];
-    var b = state[1];
-    var c = state[2];
-    var d = state[3];
-    var e = state[4];
-    for (var i = 0; i < 80; i += 1) {
-        var f = 0;
-        var k = 0;
+    var mut a = state[0];
+    var mut b = state[1];
+    var mut c = state[2];
+    var mut d = state[3];
+    var mut e = state[4];
+    for (var mut i = 0; i < 80; i += 1) {
+        var mut f = 0;
+        var mut k = 0;
         if (i < 20) {
             f = (b & c) | (__word(~b) & d);
             k = 1518500249;

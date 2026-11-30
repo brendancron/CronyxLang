@@ -4,7 +4,7 @@ type Ring<T> {
 }
 
 impl FromArray<T> for Ring<T> {
-    fn from_array(items: Array<T>): Ring<T> {
+    fn from_array(items: Array<T>): mut Ring<T> {
         return Ring { items: items, head: 0 };
     }
 }
@@ -12,27 +12,26 @@ impl FromArray<T> for Ring<T> {
 impl Index<Int> for Ring<T> {
     type Output = T;
 
-    fn get(self, i: Int): T {
-        var at = self.head + i;
+    fn get(&self, i: Int): &T {
+        var mut at = self.head + i;
         while (at >= self.items.len()) {
             at = at - self.items.len();
         }
-        return self.items[at];
+        return &self.items[at];
     }
 }
 
-impl IndexSet<Int> for Ring<T> {
-    fn set(self, i: Int, v: T): T {
-        var at = self.head + i;
+impl IndexMut<Int> for Ring<T> {
+    fn get_mut(&mut self, i: Int): &mut T {
+        var mut at = self.head + i;
         while (at >= self.items.len()) {
             at = at - self.items.len();
         }
-        self.items[at] = v;
-        return v;
+        return &mut self.items[at];
     }
 }
 
-var ring: Ring<Int> = [1, 2, 3];
+var mut ring: Ring<Int> = [1, 2, 3];
 print(str(ring[0]) + " " + str(ring[1]) + " " + str(ring[4]));
 
 ring.head = 1;

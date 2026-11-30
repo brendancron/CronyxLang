@@ -12,7 +12,7 @@ fn total(t: Tree<Int>): Int {
     match t {
         Tree.Leaf(n) => { return n; }
         Tree.Node(children) => {
-            var sum = 0;
+            var mut sum = 0;
             for (c in children) { sum += total(c); }
             return sum;
         }

@@ -5,7 +5,7 @@ trait Log { fn log(line: String): Unit; }
 type Counter {
     count: Int
 
-    inline fn next(self): Int {
+    inline fn next(mut self): Int {
         self.count = self.count + 1;
         return self.count;
     }
@@ -23,7 +23,7 @@ inline fn sign(n: Int): Int {
     return 1;
 }
 
-var c = Counter { count: 0 };
+var mut c = Counter { count: 0 };
 print(c.next() + c.next());
 print(Box { held: 21 }.doubled());
 print(sign(-5) + sign(0) + sign(9));

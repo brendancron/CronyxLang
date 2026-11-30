@@ -1,0 +1,18 @@
+flat type Point { x: Int, y: Int }
+
+var mut ps: List<Point> = [Point { x: 1, y: 2 }];
+ps[0].x = 10;
+ps[0].y += 5;
+print(str(ps[0].x) + " " + str(ps[0].y));
+
+var mut copy = ps[0];
+copy.x = 0;
+print(ps[0].x);
+
+var mut grid: List<List<Point>> = [[Point { x: 0, y: 0 }]];
+grid[0][0].x = 3;
+print(grid[0][0].x);
+
+var at = &mut ps[0];
+at.* = Point { x: 7, y: 8 };
+print(str(ps[0].x) + " " + str(ps[0].y));

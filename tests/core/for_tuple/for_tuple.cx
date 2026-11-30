@@ -1,6 +1,6 @@
 var pairs = [(1, "a"), (2, "b"), (3, "c")];
 
-var sum = 0;
+var mut sum = 0;
 for ((n, s) in pairs) {
     sum = sum + n;
     print(s);

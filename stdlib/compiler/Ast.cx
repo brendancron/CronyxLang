@@ -41,7 +41,7 @@ type Expr {
 
 impl Expr {
     /** The expression, marked as generated. */
-    fn of(kind: ExprKind): Expr { return Expr { kind: kind, span: __span_generated(), ty: Option.None }; }
+    fn of(kind: ExprKind): mut Expr { return Expr { kind: kind, span: __span_generated(), ty: Option.None }; }
 }
 
 /** A statement. A declaration inside a block is one too, as `Declare`. */
@@ -122,6 +122,12 @@ type ExprKind {
     TupleGet(Expr, Int),
     /** `...args`, in an argument list. */
     Spread(Expr),
+    /** `&e`, or `&mut e` when the flag is set. */
+    Ref(Bool, Expr),
+    /** `e.*`. */
+    Deref(Expr),
+    /** `e.* = v`. */
+    DerefAssign(Expr, Expr),
 
     /** `{ a: 1 }`, a record of no declared type. */
     Record(List<FieldInit>),
@@ -420,7 +426,11 @@ type TypeKind {
     /** `Output = T`, in a bound. */
     Bind(Name, TypeExpr),
     /** `<Async, E>` where a type's parameter stands in a row. */
-    Row(List<Applied>)
+    Row(List<Applied>),
+    /** `&T`, or `&mut T` when the flag is set. */
+    Reference(Bool, TypeExpr),
+    /** `mut T`. */
+    Mut(TypeExpr)
 }
 
 /** `name: T` in a record type or a variant's named payload. */
@@ -455,7 +465,7 @@ fn operation_of(callee: Expr): Option<Operation> {
 fn open_row(): Name { return __open_row(); }
 
 /** The arguments of the effect `label` the handler `bound` binds in a bound run, or none where they are not settled. */
-fn bound_arguments(bound: Name, label: Name): List<TypeExpr> { return __bound_arguments(bound, label); }
+fn bound_arguments(bound: Name, label: Name): mut List<TypeExpr> { return __bound_arguments(bound, label); }
 
 /** The type processed code shows where the checker had not settled one, inside a function's type. */
 fn open_type(): Name { return __open_type(); }

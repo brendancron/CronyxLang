@@ -1,0 +1,3 @@
+9
+Some(6)
+Full(Pair { a: 9, b: 2 })

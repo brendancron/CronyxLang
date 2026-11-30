@@ -14,7 +14,7 @@ fn wait() {
 var fire = Move { name: "burn", apply: burn };
 var rest = Move { name: "wait", apply: wait };
 
-var queue = [];
+var mut queue = [];
 queue.push(() => { fire.apply(1, 2); });
 queue.push(() => { rest.apply(); });
 

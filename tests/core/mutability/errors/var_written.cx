@@ -1,0 +1,4 @@
+flat type Counter { n: Int }
+
+var d = Counter { n: 0 };
+d.n = 1;

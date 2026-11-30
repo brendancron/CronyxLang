@@ -20,13 +20,13 @@ fn shown(x: Float): String {
 }
 
 fn row(name: String, f: (Float) -> Float) {
-    var parts: List<String> = [];
+    var mut parts: List<String> = [];
     for (x in specials()) { parts.push(shown(f(x))); }
     print(name + ": " + join(parts, " "));
 }
 
 fn test(name: String, f: (Float) -> Bool) {
-    var parts: List<String> = [];
+    var mut parts: List<String> = [];
     for (x in specials()) { parts.push(str(f(x))); }
     print(name + ": " + join(parts, " "));
 }

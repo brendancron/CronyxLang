@@ -1,4 +1,4 @@
-var p = { x: 1, y: 2 };
+var mut p = { x: 1, y: 2 };
 print(str(p.x) + " " + str(p.y));
 p.x = 9;
 print(str(p.x) + " " + str(typeof(p).name));
@@ -10,6 +10,6 @@ print(name_of({ name: "Alice", age: 30 }));
 print(name_of({ name: "Bob", city: "Oslo" }));
 
 // Records have identity, like arrays.
-var q = p;
+var mut q = p;
 q.y = 77;
 print(p.y);

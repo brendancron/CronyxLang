@@ -12,9 +12,9 @@ fn derive(shape: TypeShape) for Tagged {
     match shape {
         TypeShape.Sum(t, _, variants) => {
             var tname = str(t);
-            var text = code(tname);
+            var mut text = code(tname);
             for (v in variants) {
-                var label = str(v.name);
+                var mut label = str(v.name);
                 for (a in v.attrs) {
                     if (str(a.name) == "tag") {
                         for (arg in a.args) {

@@ -14,7 +14,7 @@ print(".5".to_float());
 print("abc".to_float());
 
 fn total(fields: Array<String>): Int {
-    var sum = 0;
+    var mut sum = 0;
     for (field in fields) {
         match field.trim().to_int() {
             Option.Some(n) => { sum += n; }

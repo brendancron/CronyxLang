@@ -78,12 +78,12 @@ fn skipped(attrs: Array<Attr>): Bool { return has_attr(attrs, "skip"); }
  * trait when `bounded` -- `T: Encode` for an `Encode` impl, which is what a
  * field of type `T` needs. A type with no parameters leaves it as it was.
  */
-fn with_params(decl: Decl, params: Array<Name>, bounded: Bool): Decl {
+fn with_params(decl: mut Decl, params: Array<Name>, bounded: Bool): Decl {
     match decl.kind {
         DeclKind.Impl(i) => {
-            var list: List<TypeParam> = [];
+            var mut list: List<TypeParam> = [];
             for (p in params) {
-                var bound: Option<TypeExpr> = Option.None;
+                var mut bound: Option<TypeExpr> = Option.None;
                 if (bounded) {
                     match i.implements {
                         Option.Some(t) => { bound = Option.Some(TypeExpr.of(TypeKind.Named(t.name))); }
@@ -102,7 +102,7 @@ fn with_params(decl: Decl, params: Array<Name>, bounded: Bool): Decl {
 /** The type as written at its own parameters: `Page<T>`, or `Page` for one with none. */
 fn applied(t: Name, params: Array<Name>): TypeExpr {
     if (params.len() == 0) { return TypeExpr.of(TypeKind.Named(t)); }
-    var args: List<TypeExpr> = [];
+    var mut args: List<TypeExpr> = [];
     for (p in params) { args.push(TypeExpr.of(TypeKind.Named(p))); }
     return TypeExpr.of(TypeKind.Applied(t, args));
 }

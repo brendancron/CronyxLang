@@ -118,10 +118,36 @@ let qualified s name =
     ignore (advance s);
     name ^ "." ^ consume_identifier s "Expected a type name after '.'.")
 
+(* `mut` is a word only where it is followed by what it qualifies, so a
+   variable may still be called `mut`. *)
+let mut_ahead s =
+  match (peek s).Token.token_type, (peek_at s 1).Token.token_type with
+  | Token.Identifier "mut", (Token.Identifier _ | Token.Left_paren | Token.Left_brace | Token.Amp | Token.Amp_amp) ->
+    true
+  | _ -> false
+
+let written_mut s =
+  if mut_ahead s
+  then (
+    ignore (advance s);
+    true)
+  else false
+
 let rec type_expr s : Ast.type_expr =
   let tok = peek s in
   let sp = Ast.span_of_token tok in
   match tok.Token.token_type with
+  | Token.Amp ->
+    ignore (advance s);
+    let mut = written_mut s in
+    Ast.at sp (Ast.Ty_ref (mut, type_expr s))
+  | Token.Amp_amp ->
+    ignore (advance s);
+    let mut = written_mut s in
+    Ast.at sp (Ast.Ty_ref (false, Ast.at sp (Ast.Ty_ref (mut, type_expr s))))
+  | Token.Identifier "mut" when mut_ahead s ->
+    ignore (advance s);
+    Ast.at sp (Ast.Ty_mut (type_expr s))
   | Token.Left_brace ->
     ignore (advance s);
     let fields = listed_until s Token.Right_brace typed_field in
@@ -289,6 +315,8 @@ and assignment s : Ast.expr =
       Ast.at left.Ast.span (`Field_assign (target, label, value))
     | `Field (target, label), Some binop ->
       Ast.at left.Ast.span (`Compound_field (binop, target, label, value))
+    | `Deref target, None -> Ast.at left.Ast.span (`Deref_assign (target, value))
+    | `Deref target, Some binop -> Ast.at left.Ast.span (`Compound_field (binop, target, Ast.deref_label, value))
     | _ ->
       ignore (error s tok "Invalid assignment target.");
       left
@@ -375,6 +403,17 @@ and term s : Ast.expr = binary_level s [ Token.Minus; Token.Plus ] factor
 and factor s : Ast.expr = binary_level s [ Token.Slash; Token.Star; Token.Percent ] unary
 
 and unary s : Ast.expr =
+  match (peek s).Token.token_type with
+  | Token.Amp ->
+    let tok = advance s in
+    let mut = written_mut s in
+    Ast.at (Ast.span_of_token tok) (`Ref (mut, unary s))
+  | Token.Amp_amp ->
+    let tok = advance s in
+    let sp = Ast.span_of_token tok in
+    let mut = written_mut s in
+    Ast.at sp (`Ref (false, Ast.at sp (`Ref (mut, unary s))))
+  | _ ->
   match Ast.unop_of_token (peek s).Token.token_type with
   | Some op ->
     let tok = advance s in
@@ -394,6 +433,7 @@ and postfix s : Ast.expr =
         loop (Ast.at left.Ast.span (`Compound_index (op, target, i, one tok)))
       | `Field (target, label) ->
         loop (Ast.at left.Ast.span (`Compound_field (op, target, label, one tok)))
+      | `Deref target -> loop (Ast.at left.Ast.span (`Compound_field (op, target, Ast.deref_label, one tok)))
       | _ ->
         ignore (error s tok "Invalid increment target.");
         left
@@ -449,6 +489,9 @@ and call s : Ast.expr =
        | Token.Int n ->
          ignore (advance s);
          loop (Ast.at callee.Ast.span (`Tuple_get (callee, n)))
+       | Token.Star ->
+         ignore (advance s);
+         loop (Ast.at callee.Ast.span (`Deref callee))
        | _ ->
          let label =
            match (peek s).Token.token_type with
@@ -977,6 +1020,22 @@ and parameters ?(packs = []) s : Ast.param list =
      be there is reported where it stands. *)
   let parameter s =
     let starts = peek s in
+    let sp = Ast.span_of_token starts in
+    let receiver =
+      match (peek s).Token.token_type, (peek_at s 1).Token.token_type, (peek_at s 2).Token.token_type with
+      | Token.Amp, Token.Identifier "self", _ -> Some (fun t -> Ast.Ty_ref (false, Ast.at sp t))
+      | Token.Amp, Token.Identifier "mut", Token.Identifier "self" -> Some (fun t -> Ast.Ty_ref (true, Ast.at sp t))
+      | Token.Identifier "mut", Token.Identifier "self", _ -> Some (fun t -> Ast.Ty_mut (Ast.at sp t))
+      | _ -> None
+    in
+    match receiver with
+    | Some written ->
+      while not (check s (Token.Identifier "self")) do
+        ignore (advance s)
+      done;
+      ignore (advance s);
+      { Ast.name = "self"; ty = Some (Ast.self_type sp written); implicit = false }, starts
+    | None ->
     let name = consume_identifier s "Expected parameter name." in
     let ty =
       match matches s [ Token.Colon ] with
@@ -1052,8 +1111,19 @@ and var_decl s sp : Ast.stmt =
     ignore (consume s Token.Semicolon "Expected ';' after variable declaration.");
     Ast.at sp (`Var_tuple (names, init)))
   else (
+  let mut_at = peek s in
+  let mut = written_mut s in
   let name = consume_identifier s "Expected variable name." in
   let ty = type_annotation s in
+  (* `var mut c = e` is `var c: mut _ = e`, the type left to inference. *)
+  let ty =
+    if not mut
+    then ty
+    else (
+      let sp = Ast.span_of_token mut_at in
+      let held = Option.value ty ~default:(Ast.at sp (Ast.Ty_name Ast.inferred_type)) in
+      Some (Ast.at sp (Ast.Ty_mut held)))
+  in
   let init =
     match matches s [ Token.Equal ] with
     | Some _ -> Some (expression s)

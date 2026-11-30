@@ -133,6 +133,9 @@ let rec type_expr ~known ~params (t : Ast.type_expr) : Json.t =
     Json.Obj [ "kind", Json.String "bind"; "name", Json.String name; "type", each inner ]
   | Ast.Ty_row row ->
     Json.Obj [ "kind", Json.String "row"; "row", Json.List (List.map (effect_ref ~known ~params) row) ]
+  | Ast.Ty_ref (mut, inner) ->
+    Json.Obj [ "kind", Json.String "reference"; "mut", Json.Bool mut; "of", each inner ]
+  | Ast.Ty_mut inner -> Json.Obj [ "kind", Json.String "mut"; "of", each inner ]
 
 and effect_ref ~known ~params (name, args) =
   let display =

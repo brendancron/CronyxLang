@@ -15,8 +15,8 @@
 
 /** `count` names, each the prefix and its index: for binding a variant's payload. */
 fn numbered(prefix: String, count: Int): List<Name> {
-    var names: List<Name> = [];
-    for (var i = 0; i < count; i += 1) { names.push((prefix + str(i)).as_name()); }
+    var mut names: List<Name> = [];
+    for (var mut i = 0; i < count; i += 1) { names.push((prefix + str(i)).as_name()); }
     return names;
 }
 
@@ -27,8 +27,8 @@ fn kebab_case(text: String): String { return __cased(text, "-"); }
 fn snake_case(text: String): String { return __cased(text, "_"); }
 
 fn __cased(text: String, separator: String): String {
-    var parts: List<String> = [];
-    var previous_lower = false;
+    var mut parts: List<String> = [];
+    var mut previous_lower = false;
     for (c in text.chars()) {
         if (c == '_' || c == '-') {
             parts.push(separator);

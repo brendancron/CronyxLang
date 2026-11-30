@@ -1,13 +1,13 @@
 // The receiver's type is settled by the function that takes it, so a literal
 // with no annotation still finds one.
 fn each(items: List<Int>, f: (Int) -> Int): List<Int> {
-    var out: List<Int> = [];
+    var mut out: List<Int> = [];
     for (v in items) { out.push(f(v)); }
     return out;
 }
 
 fn total(items: List<Int>): Int {
-    var sum = 0;
+    var mut sum = 0;
     for (v in items) { sum = sum + v; }
     return sum;
 }

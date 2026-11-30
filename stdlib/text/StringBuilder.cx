@@ -24,22 +24,22 @@ type StringBuilder {
 }
 
 /** An empty builder. */
-fn new(): StringBuilder {
+fn new(): mut StringBuilder {
     return StringBuilder { parts: [], length: 0 };
 }
 
 impl StringBuilder {
     /** Adds the string to the end. */
-    fn append(self, s: String) {
+    fn append(mut self, s: String) {
         self.parts.push(s);
         self.length = self.length + s.len();
     }
     /** Adds the integer's written form. */
-    fn append_int(self, n: Int) {
+    fn append_int(mut self, n: Int) {
         self.append(str(n));
     }
     /** Adds the string and a newline. */
-    fn append_line(self, s: String) {
+    fn append_line(mut self, s: String) {
         self.append(s);
         self.append("\n");
     }
@@ -52,7 +52,7 @@ impl StringBuilder {
         return self.length;
     }
     /** Drops every piece, leaving an empty builder. */
-    fn clear(self) {
+    fn clear(mut self) {
         self.parts = [];
         self.length = 0;
     }

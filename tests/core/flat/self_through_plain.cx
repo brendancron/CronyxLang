@@ -1,6 +1,6 @@
 flat type Node { value: Int, next: Option<Node> }
 
-var last = Node { value: 2, next: Option.None };
+var mut last = Node { value: 2, next: Option.None };
 var first = Node { value: 1, next: Option.Some(last) };
 last.value = 3;
 match first.next {

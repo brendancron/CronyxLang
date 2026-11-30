@@ -162,6 +162,9 @@ and checked_expr_kind =
   | checked_expr Ast.logic
   | checked_expr Ast.compound
   | checked_expr Ast.indexing
+  (* `&xs[i]`, and an element written through: the flag picks `get_mut`. *)
+  | `Index_ref of bool * checked_expr * checked_expr
+  | checked_expr Ast.refs
   | checked_expr Ast.tuple
   | checked_expr Ast.spread
   | checked_expr Ast.record
@@ -290,8 +293,18 @@ let kept_block : Ast.stmt list option ref = ref None
 (* The names reached while code that may be passed through is checked. *)
 let reaching : string list ref option ref = ref None
 
+(* Whether a binding may be given another value, and whether what it holds may
+   be written through. They differ only for a reference: `var r = &mut c`
+   writes through [r] but cannot be pointed elsewhere. *)
+type binding_perm =
+  { bp_mut : bool
+  ; bp_value : bool
+  ; bp_param : bool
+  }
+
 type env =
   { bindings : (string, Types.scheme) Hashtbl.t
+  ; perms : (string, binding_perm) Hashtbl.t
   ; parent : env option
   ; (* The bindings that may leave a variable free, which is all a
        generalization reads: a scheme whose every variable is quantified stays
@@ -1293,7 +1306,8 @@ let reset_effects () =
   Hashtbl.reset ctx_fn_params;
   param_rows := []
 
-let new_env parent = { bindings = Hashtbl.create 16; parent; open_names = Hashtbl.create 16; hides = None }
+let new_env parent =
+  { bindings = Hashtbl.create 16; perms = Hashtbl.create 16; parent; open_names = Hashtbl.create 16; hides = None }
 
 let closed_scheme (scheme : Types.scheme) =
   List.for_all (fun (id, _) -> List.mem id scheme.Types.quantified) (Types.free_vars scheme.Types.body)
@@ -1304,10 +1318,7 @@ let bind env name scheme =
   Hashtbl.replace env.bindings name scheme;
   if closed_scheme scheme then Hashtbl.remove env.open_names name else Hashtbl.replace env.open_names name ()
 
-let bind_param env (p : Ast.param) ty =
-  let scheme = Types.mono ty in
-  if List.memq p !continuation_params then continuations := scheme :: !continuations;
-  bind env p.Ast.name scheme
+
 
 (* The variables the entry's top level declares, which are `main`'s locals,
    and the scope they are bound in: a function, checked outside that scope,
@@ -1346,7 +1357,214 @@ let decl_of env name =
 
 let top_level env = Option.is_none env.parent || Option.is_some env.hides
 
+(* ---- permissions ----
+
+   `mut` never reaches unification: `&T` and `&mut T` are one type to it. What
+   may be written is read off the checked tree and the annotations written on
+   the declarations it reaches. *)
+
+(* The first frame binding the name is the one that answers, so a name bound
+   with no permission of its own does not borrow an outer one's. *)
+let rec binding_perm env name =
+  if Hashtbl.mem env.bindings name
+  then Hashtbl.find_opt env.perms name
+  else if Option.fold ~none:false ~some:(List.mem name) env.hides
+  then None
+  else Option.bind env.parent (fun p -> binding_perm p name)
+
+let bind_perm env name ~mut ~value ~param =
+  Hashtbl.replace env.perms name { bp_mut = mut; bp_value = value; bp_param = param }
+
+(* `mut T`, `&mut T`, or a type written holding one: `Option<&mut T>`. *)
+let rec written_mut (t : Ast.type_expr) =
+  match t.Ast.it with
+  | Ast.Ty_mut _ | Ast.Ty_ref (true, _) -> true
+  | Ast.Ty_app (_, args) | Ast.Ty_tuple args -> List.exists written_mut args
+  | _ -> false
+
+type requirement =
+  | Free
+  (* `mut T`: what is handed must be writable, or hold nothing shared. *)
+  | Stored
+  (* `&mut T`. *)
+  | Writing
+
+let requirement_of (t : Ast.type_expr option) =
+  match t with
+  | Some { Ast.it = Ast.Ty_ref (true, _); _ } -> Writing
+  | Some ({ Ast.it = Ast.Ty_ref (false, _); _ }) -> Free
+  | Some t when written_mut t -> Stored
+  | _ -> Free
+
+(* A function's parameters and whether its answer is writable, by every name a
+   call can reach it under. *)
+let fn_perms : (string, requirement list * bool) Hashtbl.t = Hashtbl.create 64
+
+let instance_names : (string, string) Hashtbl.t = Hashtbl.create 64
+
+let note_fn_perms name (params : Ast.param list) (sg : Ast.signature) =
+  Hashtbl.replace
+    fn_perms
+    name
+    ( List.map (fun (p : Ast.param) -> requirement_of p.Ast.ty) params
+    , Option.fold ~none:false ~some:written_mut sg.Ast.ret )
+
+let fn_perms_of name =
+  match Hashtbl.find_opt fn_perms name with
+  | Some p -> Some p
+  | None -> Option.bind (Hashtbl.find_opt instance_names name) (Hashtbl.find_opt fn_perms)
+
+(* The fields written `&mut T`, by type and label. *)
+let mut_ref_fields : (string * string, unit) Hashtbl.t = Hashtbl.create 16
+
+let is_ref_ty (t : Types.infer_ty) =
+  match Types.repr t with
+  | Types.INamed (name, [ _ ]) -> String.equal name Types.ref_name
+  | _ -> false
+
+(* Holds nothing shared, so a copy of it is as writable as a fresh one. Not yet
+   known is answered at each instance, where it is. *)
+let rec value_only ?(seen = []) (t : Types.infer_ty) =
+  match Types.repr t with
+  | Types.IInt | Types.IFloat | Types.IStr | Types.IByte | Types.IChr | Types.IBool | Types.IUnit
+  | Types.IFn _ | Types.IVar _ | Types.IRow _ | Types.IPack _ | Types.ISpread _ ->
+    true
+  | Types.ITuple items -> List.for_all (value_only ~seen) items
+  | Types.IRecord _ -> false
+  | Types.INamed (name, _) | Types.ISum (name, _) when List.mem name seen -> true
+  | Types.INamed (name, []) when String.equal name Types.name_name || String.equal name Types.span_name -> true
+  | Types.INamed (name, args) when Types.is_flat name ->
+    let rec all (f : Types.infer_fields) =
+      match Types.repr_fields f with
+      | Types.FCons (_, ty, rest) -> value_only ~seen:(name :: seen) ty && all rest
+      | _ -> true
+    in
+    all (Types.fields_of name args)
+  | Types.INamed _ -> false
+  | Types.ISum (name, args) ->
+    (match Hashtbl.find_opt ctx_types name with
+     | Some (Sum (vars, variants)) ->
+       let mapping = Types.paired vars args in
+       List.for_all
+         (fun (_, (v : variant_decl)) ->
+           List.for_all
+             (fun (_, ty) -> value_only ~seen:(name :: seen) (Types.substitute mapping ty))
+             (Ast.payload_fields v.vd_payload))
+         variants
+     | _ -> List.for_all (value_only ~seen) args)
+
+(* A value whose writes land on a shared object rather than on its own place. *)
+let is_shared (t : Types.infer_ty) =
+  match Types.repr t with
+  | Types.INamed (name, [ _ ]) when String.equal name Types.ref_name -> false
+  | Types.INamed (name, _) -> not (Types.is_flat name)
+  | Types.IRecord _ -> true
+  | _ -> false
+
+(* What a call answers, which only a written `mut` makes writable. A callee with
+   no declaration -- a builtin, a function value -- makes what it answers. *)
+let call_writable (e : checked_expr) =
+  match e.Ast.it with
+  | `Call ({ Ast.it = `Var name; _ }, _) ->
+    (match fn_perms_of name with
+     | Some (_, result) -> result
+     | None -> true)
+  | `Bound_call (_, name, d, _) ->
+    (match Hashtbl.find_opt fn_perms (Ast.method_name d.Ast.dp_trait name) with
+     | Some (_, result) -> result
+     | None -> true)
+  | _ -> true
+
+(* Whether what [e] is may be written through: a plain object's fields, or
+   what a reference refers to. *)
+let rec value_mut env (e : checked_expr) =
+  if value_only e.Ast.ann && not (is_ref_ty e.Ast.ann)
+  then true
+  else (
+    match e.Ast.it with
+    | #Ast.lit | `Lambda _ -> true
+    | `Var name ->
+      (match binding_perm env name with
+       | Some p -> p.bp_value
+       | None -> true)
+    | `Field (target, label) ->
+      value_mut env target
+      && ((not (is_ref_ty e.Ast.ann))
+          ||
+          match Types.infer_type_name target.Ast.ann with
+          | Some owner ->
+            let owner = Option.fold ~none:owner ~some:fst (Hashtbl.find_opt Types.copies owner) in
+            Hashtbl.mem mut_ref_fields (owner, label)
+          | None -> true)
+    | `Tuple_get (target, _) | `Deref target | `Array_get (target, _) | `Coerce (target, _, _) -> value_mut env target
+    | `Object (data, _, _) -> value_mut env data
+    (* An element is as writable as what holds it, as a field is. *)
+    | `Index (target, _) -> value_mut env target
+    | `Ref (mut, _) | `Index_ref (mut, _, _) -> mut
+    | `Call _ | `Bound_call _ | `Dyn_call _ -> call_writable e
+    | `Assign (_, v) | `Deref_assign (_, v) | `Field_assign (_, _, v) | `Index_assign (_, _, v) -> value_mut env v
+    (* A fresh value is writable, whatever it was built from: what it holds is
+       shared as written, and stays read-only where it is reached another way. *)
+    | _ -> true)
+
+(* Whether [e] may be kept where it could be written later: a copy of a
+   read-only plain value would be a writable alias of it. *)
+and store_ok env (e : checked_expr) = value_only e.Ast.ann || value_mut env e
+
+(* Whether the place [e] names may be given another value. *)
+let rec place_ok env (e : checked_expr) =
+  match e.Ast.it with
+  | `Var name ->
+    (match binding_perm env name with
+     | Some p -> p.bp_mut
+     | None -> true)
+  | `Field (target, _) -> interior_ok env target
+  | `Tuple_get (target, _) -> place_ok env target
+  | `Deref r -> value_mut env r
+  | `Array_get (target, _) | `Index (target, _) -> value_mut env target
+  | _ -> true
+
+(* Whether what is inside [e] may be written, which is `&mut e`. *)
+and interior_ok env (e : checked_expr) = if is_shared e.Ast.ann then value_mut env e else place_ok env e
+
+(* `p: mut T` may be written and given another value; `p: &mut T` written
+   through; anything else neither. *)
+let param_perm env (p : Ast.param) =
+  let mut =
+    match p.Ast.ty with
+    | Some { Ast.it = Ast.Ty_mut _; _ } -> true
+    | _ -> false
+  in
+  bind_perm
+    env
+    p.Ast.name
+    ~mut
+    ~value:(Option.fold ~none:false ~some:written_mut p.Ast.ty)
+    ~param:true
+
+let bind_param env (p : Ast.param) ty =
+  let scheme = Types.mono ty in
+  if List.memq p !continuation_params then continuations := scheme :: !continuations;
+  bind env p.Ast.name scheme;
+  param_perm env p
+
+let rec note_decl_perms (s : Ast.stmt) =
+  match s.Ast.it with
+  | `Attributed (_, inner) -> note_decl_perms inner
+  | `Fn (name, params, sg, _) -> note_fn_perms name params sg
+  | `Impl_decl (trait, type_name, _, impl) ->
+    List.iter
+      (fun (m : (Ast.stmt, unit) Ast.method_def) ->
+        note_fn_perms (Ast.impl_method_name trait type_name m.Ast.md_name) m.Ast.md_params m.Ast.md_signature)
+      impl.Ast.ib_methods
+  | `Trait_decl (trait, _, body) ->
+    List.iter
+      (fun (m : Ast.method_sig) -> note_fn_perms (Ast.method_name trait m.Ast.ms_name) m.Ast.ms_params m.Ast.ms_signature)
+      body.Ast.tb_methods
+  | _ -> ()
+
 let note_walk_decl env ~name ~scheme ~vars ~values ~params ~sg ~body ~impl ~span =
+  note_fn_perms name params sg;
   if walking ()
   then (
     incr walk_decl_count;
@@ -1387,6 +1605,41 @@ let shown_name name =
   match String.rindex_opt name '#' with
   | Some at -> String.sub name (at + 1) (String.length name - at - 1)
   | None -> name
+
+(* A method as `Type.method`, which is how a call to it is written. *)
+let callee_shown name =
+  let name = Option.value (Hashtbl.find_opt instance_names name) ~default:name in
+  match List.rev (String.split_on_char '#' name) with
+  | meth :: owner :: _ when owner <> "" && Char.uppercase_ascii owner.[0] = owner.[0] && Char.lowercase_ascii owner.[0] <> owner.[0] ->
+    owner ^ "." ^ meth
+  | _ -> shown_name name
+
+(* Why what [e] reaches is read-only, said of the declaration to change. *)
+let rec read_only_because env (e : checked_expr) =
+  match e.Ast.it with
+  | `Var name ->
+    let shown = shown_name name in
+    (match binding_perm env name with
+     | Some { bp_param = true; _ } when String.equal name "self" && is_ref_ty e.Ast.ann ->
+       "'self' is taken as '&self'; take it as '&mut self'"
+     | Some { bp_param = true; _ } when String.equal name "self" -> "'self' is read-only; take it as 'mut self' or '&mut self'"
+     | Some { bp_param = true; _ } when is_ref_ty e.Ast.ann ->
+       Printf.sprintf "'%s' is a '&' reference; write its type '&mut'" shown
+     | Some { bp_param = true; _ } -> Printf.sprintf "'%s' is a read-only parameter; write its type 'mut'" shown
+     | Some _ when is_ref_ty e.Ast.ann -> Printf.sprintf "'%s' holds a '&' reference, not a '&mut' one" shown
+     | _ -> Printf.sprintf "'%s' is read-only; declare it 'var mut %s'" shown shown)
+  | `Field (target, label) when is_ref_ty e.Ast.ann && value_mut env target ->
+    Printf.sprintf "the field '%s' is a '&' reference, not a '&mut' one" label
+  | `Field (target, _) | `Tuple_get (target, _) | `Array_get (target, _) | `Index (target, _) | `Deref target
+  | `Coerce (target, _, _) ->
+    read_only_because env target
+  | `Ref (false, _) | `Index_ref (false, _, _) -> "it was taken with '&', not '&mut'"
+  | `Call ({ Ast.it = `Var name; _ }, _) ->
+    let shown = callee_shown name in
+    if String.equal (shown_name (Option.value (Hashtbl.find_opt instance_names name) ~default:name)) "get"
+    then "an element read through 'get' is read-only"
+    else Printf.sprintf "'%s' answers a read-only value; write its result type 'mut'" shown
+  | _ -> "it is read-only"
 
 (* Each inline handler's arm for an operation that does not take control, by
    the method's name. Its own row is the one to read: the record it is a field
@@ -1491,6 +1744,107 @@ let declarations_of table ~except name =
 
 let fail span fmt =
   Printf.ksprintf (fun message -> raise (Located { span; message })) fmt
+
+(* `n = v` and `n += v`: only a `mut` binding is given another value, and what
+   it is given must be as writable as the binding says it holds. *)
+let reassigned env span name (v : checked_expr) =
+  match binding_perm env name with
+  | None -> ()
+  | Some p ->
+    let shown = shown_name name in
+    if not p.bp_mut
+    then
+      if p.bp_param
+      then fail span "'%s' is a parameter, not mut, so it cannot be given another value; write its type 'mut'." shown
+      else fail span "'%s' is not mut, so it cannot be given another value; declare it 'var mut %s'." shown shown;
+    if is_ref_ty v.Ast.ann
+    then (
+      if p.bp_value && not (value_mut env v)
+      then fail v.Ast.span "'%s' holds a '&mut', and this is read-only: %s." shown (read_only_because env v))
+    else if p.bp_value && not (store_ok env v)
+    then fail v.Ast.span "'%s' is writable, and this is read-only: %s." shown (read_only_because env v)
+
+let stored_in_field env (target : checked_expr) label (v : checked_expr) =
+  if is_ref_ty v.Ast.ann
+  then (
+    let declared_mut =
+      match Types.infer_type_name target.Ast.ann with
+      | Some owner ->
+        let owner = Option.fold ~none:owner ~some:fst (Hashtbl.find_opt Types.copies owner) in
+        Hashtbl.mem mut_ref_fields (owner, label)
+      | None -> false
+    in
+    if declared_mut && not (value_mut env v)
+    then fail v.Ast.span "'%s' holds a '&mut', and this is read-only: %s." label (read_only_because env v))
+
+(* `var mut c = e` is `var c: mut T = e`, so [e] has to be writable. A reference
+   carries its own permission, which [var mut] does not change. *)
+let declared_perm env span name (annotation : Ast.type_expr option) declared (init : checked_expr option) =
+  (* A name no program can write is the compiler's own, which assigns it as the
+     lowering it came from needs. *)
+  let generated = String.contains name '#' in
+  let mut =
+    generated
+    ||
+    match annotation with
+    | Some { Ast.it = Ast.Ty_mut _; _ } -> true
+    | _ -> false
+  in
+  let shown = shown_name name in
+  let held =
+    match annotation with
+    | Some { Ast.it = Ast.Ty_mut { Ast.it = Ast.Ty_name n; _ }; _ } when String.equal n Ast.inferred_type -> None
+    | Some { Ast.it = Ast.Ty_mut inner; _ } -> Some inner
+    | other -> other
+  in
+  let value =
+    match held, init with
+    | _, Some e when generated -> value_mut env e
+    | _, None when generated -> true
+    | Some t, Some e when is_ref_ty declared && written_mut t ->
+      if not (value_mut env e)
+      then fail e.Ast.span "'%s' is declared '&mut', and this is read-only: %s." shown (read_only_because env e);
+      true
+    | Some _, _ when is_ref_ty declared -> false
+    | None, Some e when is_ref_ty declared -> value_mut env e
+    | _, Some e when mut ->
+      if not (store_ok env e)
+      then
+        fail
+          e.Ast.span
+          "'var mut %s' needs a writable value, and this is read-only: %s."
+          shown
+          (read_only_because env e);
+      true
+    | _ -> mut
+  in
+  ignore span;
+  bind_perm env name ~mut ~value ~param:false
+
+let require_place env (e : checked_expr) =
+  if not (place_ok env e) then fail e.Ast.span "This cannot be written: %s." (read_only_because env e)
+
+let require_interior env (e : checked_expr) =
+  if not (interior_ok env e) then fail e.Ast.span "This cannot be written: %s." (read_only_because env e)
+
+let require_writable_ref env (e : checked_expr) =
+  if not (value_mut env e) then fail e.Ast.span "This cannot be written through: %s." (read_only_because env e)
+
+let require_stored env what (e : checked_expr) =
+  if not (store_ok env e)
+  then fail e.Ast.span "%s needs a writable value, and this is read-only: %s." what (read_only_because env e)
+
+(* What a parameter written [requirement] asks of the argument handed it. *)
+let require_argument env callee requirement (a : checked_expr) =
+  let shown = callee_shown callee in
+  match requirement with
+  | Free -> ()
+  | Stored ->
+    if not (store_ok env a)
+    then fail a.Ast.span "'%s' takes this as 'mut', and it is read-only: %s." shown (read_only_because env a)
+  | Writing ->
+    if not (value_mut env a)
+    then fail a.Ast.span "'%s' takes a '&mut', and this is read-only: %s." shown (read_only_because env a)
 
 let rec within env scope = env == scope || Option.fold ~none:false ~some:(fun p -> within p scope) env.parent
 
@@ -1924,7 +2278,14 @@ let in_ctx ctx ~set body =
     set ();
     body ())
 
-let in_function_body ?handed ctx ~ret ~row body =
+(* Whether the function being checked answers with a writable value, which
+   is what its written result says. *)
+let result_writable = ref false
+
+let in_function_body ?handed ?(written : Ast.type_expr option) ctx ~ret ~row body =
+  let outer = !result_writable in
+  result_writable := Option.fold ~none:false ~some:written_mut written;
+  Fun.protect ~finally:(fun () -> result_writable := outer) @@ fun () ->
   in_ctx
     ctx
     ~set:(fun () ->
@@ -1989,6 +2350,9 @@ let rec infer_ty_of_annotation (t : Ast.type_expr) : Types.infer_ty =
     Types.project (infer_ty_of_annotation owner) member
   (* [type_params_of] reads it off before the rest become types. *)
   | Ast.Ty_bind (bound, _) -> fail t.Ast.span "'%s = ...' is only allowed in a bound." bound
+  | Ast.Ty_ref (_, inner) -> Types.iref (infer_ty_of_annotation inner)
+  | Ast.Ty_mut { Ast.it = Ast.Ty_name name; _ } when String.equal name Ast.inferred_type -> Types.fresh ()
+  | Ast.Ty_mut inner -> infer_ty_of_annotation inner
   | Ast.Ty_fn (params, ret, row) ->
     Types.IFn
       ( List.map infer_ty_of_annotation params
@@ -2660,6 +3024,7 @@ let enter ?(handlers = []) span ~value (u : use) : instance_view =
       full)
   in
   let view = (ops ()).instance span u.u_decl key in
+  Hashtbl.replace instance_names view.iv_name u.u_decl.wd_name;
   (* A generic instance is generic in its own variables at every use, as a
      scheme is: a call reaching it at another shape is not that shape. *)
   let own =
@@ -2998,6 +3363,30 @@ let declared_row trait name =
   | Some { Ast.ms_signature = { Ast.row = Some labels; _ }; _ } -> List.map fst labels
   | _ -> []
 
+let rec reference_depth (t : Types.infer_ty) =
+  match Types.repr t with
+  | Types.INamed (name, [ inner ]) when String.equal name Types.ref_name -> 1 + reference_depth inner
+  | _ -> 0
+
+let is_reference (t : Types.infer_ty) =
+  match Types.repr t with
+  | Types.INamed (name, [ _ ]) -> String.equal name Types.ref_name
+  | _ -> false
+
+let trait_receiver trait name =
+  let methods =
+    List.concat_map
+      (fun t ->
+        match Hashtbl.find_opt ctx_traits t with
+        | Some (_, body) -> body.Ast.tb_methods
+        | None -> [])
+      (trait_closure trait)
+  in
+  match List.find_opt (fun (m : Ast.method_sig) -> String.equal m.Ast.ms_name name) methods with
+  | Some { Ast.ms_params = { Ast.name = "self"; ty = Some { Ast.it = Ast.Ty_ref (mut, _); _ }; _ } :: _; _ } ->
+    Some mut
+  | _ -> None
+
 (* A table's slot for a method that takes control holds the impl's method
    made taking its handlers and what the transform hands it, as a function
    value is. *)
@@ -3010,6 +3399,7 @@ let slot_ref ~at_end span ~owner ~trait name entry (receiver : Types.infer_ty) :
   | Some d ->
     let u = use_of d in
     (match Types.repr u.u_ty with
+     | Types.IFn (self :: _, _, _) when is_reference self -> unify_at span self (Types.iref receiver)
      | Types.IFn (self :: _, _, _) -> unify_at span self receiver
      | _ -> ());
     let view = enter span ~value:false u in
@@ -3060,6 +3450,21 @@ let rec settled_all settle = function
   | t :: rest ->
     Option.bind (settle t) (fun t -> Option.map (fun rest -> t :: rest) (settled_all settle rest))
 
+(* What a method taking `&self` is handed: the place itself, or the reference
+   it was reached through. *)
+let borrowed mut (target : checked_expr) : checked_expr =
+  match target.Ast.it with
+  | `Deref r -> r
+  | _ -> Ast.annotated target.Ast.span (Types.iref target.Ast.ann) (`Ref (mut, target))
+
+let rec auto_deref (e : checked_expr) : checked_expr =
+  match Types.repr e.Ast.ann with
+  | Types.INamed (name, [ inner ]) when String.equal name Types.ref_name ->
+    auto_deref (Ast.annotated e.Ast.span inner (`Deref e))
+  | _ -> e
+
+let receiver_ty (p : Ast.param) self = if Ast.takes_reference p then Types.iref self else self
+
 let accessor registry span (target : Types.ty) (index : Types.ty) pick =
   let by_index owner =
     Registry.indexed registry owner (Option.value (Types.type_name index) ~default:"")
@@ -3068,7 +3473,8 @@ let accessor registry span (target : Types.ty) (index : Types.ty) pick =
   | Some entry ->
     (match pick entry with
      | Some name -> name
-     | None -> fail span "%s cannot be assigned into." (Types.string_of_ty target))
+     | None ->
+       fail span "%s cannot be assigned into: it implements Index but not IndexMut." (Types.string_of_ty target))
   | None -> fail span "Cannot index %s." (Types.string_of_ty target)
 
 (* [None] while a type the choice reads is not settled. *)
@@ -3108,11 +3514,23 @@ let lowered ~at_end registry (e : checked_expr) : checked_expr option =
     (match settle target.Ast.ann, settle index.Ast.ann with
      | Some t, Some i ->
        let via_entry () =
-         call_entry
-           span
-           (accessor registry target.Ast.span t i (fun entry -> entry.Registry.get))
-           [ target; index ]
-           ann
+         let sliced =
+           Option.bind (Types.type_name t) (fun owner ->
+             Option.bind
+               (Registry.indexed registry owner (Option.value (Types.type_name i) ~default:""))
+               (fun (entry : Registry.indexing) -> entry.Registry.slice))
+         in
+         match sliced with
+         | Some name -> call_entry span name [ borrowed false target; index ] ann
+         | None ->
+           let found =
+             call_entry
+               span
+               (accessor registry target.Ast.span t i (fun entry -> entry.Registry.get))
+               [ borrowed false target; index ]
+               (Types.iref ann)
+           in
+           node (`Deref found)
        in
        (* Anything but an int is an entry the type declared, a range included. *)
        Some
@@ -3130,13 +3548,31 @@ let lowered ~at_end registry (e : checked_expr) : checked_expr option =
      | Some t ->
        Option.map
          (fun i ->
-           call_entry
-             span
-             (accessor registry target.Ast.span t i (fun entry -> entry.Registry.set))
-             [ target; index; v ]
-             ann)
+           let found =
+             call_entry
+               span
+               (accessor registry target.Ast.span t i (fun entry -> entry.Registry.get_mut))
+               [ borrowed true target; index ]
+               (Types.iref v.Ast.ann)
+           in
+           node (`Deref_assign (found, v)))
          (settle index.Ast.ann)
      | None -> None)
+  | `Index_ref (mut, target, index) ->
+    let element =
+      match Types.repr ann with
+      | Types.INamed (_, [ element ]) -> element
+      | _ -> Types.fresh ()
+    in
+    (match settle target.Ast.ann, settle index.Ast.ann with
+     | Some t, Some Types.Int when Types.is_array t ->
+       Some (node (`Ref (mut, Ast.annotated span element (`Array_get (target, index)))))
+     | Some Types.Str, Some Types.Int ->
+       Some (node (`Ref (mut, Ast.annotated span element (`Str_get (target, index)))))
+     | Some t, Some i ->
+       let pick (entry : Registry.indexing) = if mut then entry.Registry.get_mut else entry.Registry.get in
+       Some (call_entry span (accessor registry target.Ast.span t i pick) [ borrowed mut target; index ] ann)
+     | _ -> None)
   | `Collection_lit items ->
     Option.map
       (fun ty ->
@@ -3246,14 +3682,24 @@ let lowered ~at_end registry (e : checked_expr) : checked_expr option =
               ~default:Types.REmpty
               (Hashtbl.find_opt dynamic_rows (dispatch.Ast.dp_trait, name))
           in
+          let self =
+            match trait_receiver dispatch.Ast.dp_trait name with
+            | Some _ -> Types.iref receiver.Ast.ann
+            | None -> receiver.Ast.ann
+          in
           let performs =
             Types.IFn
-              (receiver.Ast.ann :: List.map (fun (a : checked_expr) -> a.Ast.ann) args, ann, row)
+              (self :: List.map (fun (a : checked_expr) -> a.Ast.ann) args, ann, row)
           in
           Some (node (`Dyn_call (receiver, name, performs, args)))
         | Some owner ->
           let all =
-            if Registry.is_associated registry owner name then args else receiver :: args
+            if Registry.is_associated registry owner name
+            then args
+            else (
+              match trait_receiver dispatch.Ast.dp_trait name with
+              | Some mut -> borrowed mut receiver :: args
+              | None -> receiver :: args)
           in
           let d = { Ast.dp_trait = dispatch.Ast.dp_trait; dp_targets = targets } in
           Some (call_entry span (Registry.dispatched registry d owner name) all ann)
@@ -3286,6 +3732,23 @@ let once ctx (x : checked_expr) : checked_expr * checked_expr =
     ctx.hoisted <- Ast.annotated x.Ast.span x.Ast.ann (`Var_decl (temp, None, None)) :: ctx.hoisted;
     { x with Ast.it = `Assign (temp, x) }, { x with Ast.it = `Var temp }
 
+(* [once] for what is written into: its value would be a copy of a flat one, so
+   the temporary refers to it instead. *)
+let once_place ctx (x : checked_expr) : checked_expr * checked_expr =
+  match x.Ast.it with
+  | `Var _ | #Ast.lit -> x, x
+  | `Deref r ->
+    let first, again = once ctx r in
+    { x with Ast.it = `Deref first }, { x with Ast.it = `Deref again }
+  | _ ->
+    let temp = fresh_answer () in
+    let span = x.Ast.span
+    and referred = Types.iref x.Ast.ann in
+    ctx.hoisted <- Ast.annotated span referred (`Var_decl (temp, None, None)) :: ctx.hoisted;
+    let taken = Ast.annotated span referred (`Assign (temp, Ast.annotated span referred (`Ref (true, x)))) in
+    ( Ast.annotated span x.Ast.ann (`Deref taken)
+    , Ast.annotated span x.Ast.ann (`Deref (Ast.annotated span referred (`Var temp))) )
+
 (* The expressions a node evaluates as part of itself: not a lambda's body,
    which runs later, nor what a `match` or `run` holds, which is lowered with
    it. *)
@@ -3293,9 +3756,10 @@ let children (e : checked_expr) : checked_expr list =
   match e.Ast.it with
   | #Ast.lit | `Var _ | `Lambda _ | `Run_block _ | `Match_expr _ -> []
   | `Assign (_, a) | `Unop (_, a) | `Compound (_, _, a) | `Tuple_get (a, _) | `Spread a
-  | `Field (a, _) | `Array_len a | `Str_len a | `Coerce (a, _, _) -> [ a ]
+  | `Field (a, _) | `Array_len a | `Str_len a | `Coerce (a, _, _) | `Ref (_, a) | `Deref a -> [ a ]
   | `Binop (_, a, b) | `And (a, b) | `Or (a, b) | `Compound_field (_, a, _, b) | `Index (a, b)
-  | `Field_assign (a, _, b) | `Array_new (a, b) | `Array_get (a, b) | `Str_get (a, b) ->
+  | `Field_assign (a, _, b) | `Array_new (a, b) | `Array_get (a, b) | `Str_get (a, b)
+  | `Index_ref (_, a, b) | `Deref_assign (a, b) ->
     [ a; b ]
   | `Compound_index (_, a, b, c) | `Index_assign (a, b, c) | `Array_set (a, b, c) -> [ a; b; c ]
   | `Call (callee, args) -> callee :: args
@@ -3457,6 +3921,7 @@ and in_order ctx (e : checked_expr) : checked_expr =
   | `Str_get (a, b) -> two a b (fun a b -> `Str_get (a, b))
   | `Index_assign (target, index, v) -> two index v (fun index v -> `Index_assign (target, index, v))
   | `Array_set (target, index, v) -> two index v (fun index v -> `Array_set (target, index, v))
+  | `Deref_assign (r, v) -> two r v (fun r v -> `Deref_assign (r, v))
   | `Call (callee, args) ->
     (match ordered (callee :: args) with
      | callee :: args -> { e with Ast.it = `Call (callee, args) }
@@ -3515,6 +3980,8 @@ and map_children f (e : checked_expr) : checked_expr =
     | #Ast.compound as c -> (Ast.map_compound f c :> checked_expr_kind)
     | #Ast.indexing as i -> (Ast.map_indexing f i :> checked_expr_kind)
     | #Ast.tuple as t -> (Ast.map_tuple f t :> checked_expr_kind)
+    | #Ast.refs as t -> (Ast.map_refs f t :> checked_expr_kind)
+    | `Index_ref (mut, target, index) -> `Index_ref (mut, f target, f index)
     | #Ast.spread as s -> (Ast.map_spread f s :> checked_expr_kind)
     | #Ast.record as r -> (Ast.map_record f r :> checked_expr_kind)
     | #Ast.nominal as n -> (Ast.map_nominal f n :> checked_expr_kind)
@@ -3598,9 +4065,10 @@ let rec reads_expr name (e : Ast.resolved_expr) =
   | `Unit | `Int _ | `Bytes _ | `Name _ | `Float _ | `Str _ | `Char _ | `Bool _ -> false
   | `Var n -> String.equal n name
   | `Assign (n, v) -> String.equal n name || go v
-  | `Unop (_, a) | `Tuple_get (a, _) | `Field (a, _) | `Array_len a | `Str_len a -> go a
+  | `Unop (_, a) | `Tuple_get (a, _) | `Field (a, _) | `Array_len a | `Str_len a | `Ref (_, a)
+  | `Deref a -> go a
   | `Binop (_, a, b) | `And (a, b) | `Or (a, b) | `Field_assign (a, _, b) | `Array_new (a, b)
-  | `Array_get (a, b) | `Str_get (a, b) -> go a || go b
+  | `Array_get (a, b) | `Str_get (a, b) | `Deref_assign (a, b) -> go a || go b
   | `Array_set (a, b, c) -> go a || go b || go c
   | `Call (callee, args) -> go callee || List.exists go args
   | `Dyn_call (receiver, _, _, args) -> go receiver || List.exists go args
@@ -3917,7 +4385,7 @@ let rec processed_expr registry (e : checked_expr) : Ast.resolved_expr =
     match e.Ast.it with
     | `Var placeholder when Hashtbl.mem placeholders placeholder ->
       `Var (Hashtbl.find placeholders placeholder)
-    | ( `Binop _ | `Unop ((Ast.Neg | Ast.Bit_not), _) | `Index _ | `Index_assign _
+    | ( `Binop _ | `Unop ((Ast.Neg | Ast.Bit_not), _) | `Index _ | `Index_assign _ | `Index_ref _
       | `Collection_lit _ | `Coerce _ | `Bound_call _ | `New _ | `New_variant _ ) as kind ->
       (match again (), kind with
        | Some done_, _ -> done_.Ast.it
@@ -3991,6 +4459,7 @@ let rec processed_expr registry (e : checked_expr) : Ast.resolved_expr =
     | `Unop (op, a) -> `Unop (op, go a)
     | #Ast.logic as l -> (Ast.map_logic go l :> Ast.resolved_expr_kind)
     | #Ast.tuple as t -> (Ast.map_tuple go t :> Ast.resolved_expr_kind)
+    | #Ast.refs as t -> (Ast.map_refs go t :> Ast.resolved_expr_kind)
     | #Ast.record as r -> (Ast.map_record go r :> Ast.resolved_expr_kind)
     | #Ast.variant_lit as v -> (Ast.map_variant_lit go v :> Ast.resolved_expr_kind)
     | #Ast.object_lit as o -> (Ast.map_object_lit go o :> Ast.resolved_expr_kind)
@@ -4101,6 +4570,7 @@ let stands_alone (s : Ast.stmt) =
     | #Ast.compound as c -> ignore (Ast.map_compound (fun e -> expr e; e) c)
     | #Ast.indexing as i -> ignore (Ast.map_indexing (fun e -> expr e; e) i)
     | #Ast.tuple as t -> ignore (Ast.map_tuple (fun e -> expr e; e) t)
+    | #Ast.refs as t -> ignore (Ast.map_refs (fun e -> expr e; e) t)
     | #Ast.spread as x -> ignore (Ast.map_spread (fun e -> expr e; e) x)
     | #Ast.record as r -> ignore (Ast.map_record (fun e -> expr e; e) r)
     | #Ast.nominal as n -> ignore (Ast.map_nominal (fun e -> expr e; e) n)
@@ -4183,7 +4653,11 @@ let rec assigned_in_expr (e : Ast.expr) acc =
     assigned_in_expr c (assigned_in_expr b (assigned_in_expr a acc))
   | `Collection_lit items | `Tuple items ->
     List.fold_left (fun acc i -> assigned_in_expr i acc) acc items
-  | `Tuple_get (t, _) | `Field (t, _) | `Spread t -> assigned_in_expr t acc
+  | `Tuple_get (t, _) | `Field (t, _) | `Spread t | `Deref t -> assigned_in_expr t acc
+  (* A write through the reference changes the variable, as assigning it would. *)
+  | `Ref (_, ({ Ast.it = `Var name; _ } as t)) -> assigned_in_expr t (name :: acc)
+  | `Ref (_, t) -> assigned_in_expr t acc
+  | `Deref_assign (r, v) -> assigned_in_expr v (assigned_in_expr r acc)
   | `Record_lit fields ->
     List.fold_left (fun acc (_, v) -> assigned_in_expr v acc) acc fields
   | `Field_assign (r, _, v) -> assigned_in_expr v (assigned_in_expr r acc)
@@ -4320,6 +4794,7 @@ let names_used (s : Ast.stmt) =
         | #Ast.compound as c -> (Ast.map_compound (fun e -> expr e; e) c :> Ast.expr_kind)
         | #Ast.indexing as i -> (Ast.map_indexing (fun e -> expr e; e) i :> Ast.expr_kind)
         | #Ast.tuple as t -> (Ast.map_tuple (fun e -> expr e; e) t :> Ast.expr_kind)
+        | #Ast.refs as t -> (Ast.map_refs (fun e -> expr e; e) t :> Ast.expr_kind)
         | #Ast.spread as x -> (Ast.map_spread (fun e -> expr e; e) x :> Ast.expr_kind)
         | #Ast.record as r -> (Ast.map_record (fun e -> expr e; e) r :> Ast.expr_kind)
         | #Ast.nominal as n -> (Ast.map_nominal (fun e -> expr e; e) n :> Ast.expr_kind)
@@ -4543,19 +5018,22 @@ let declared_index env registry (target : checked_expr) (index : checked_expr) =
     (match Types.type_name (Option.value (Types.concrete target.Ast.ann) ~default:Types.Unit) with
      | None -> None
      | Some owner ->
+       let answered fn wrap =
+         match lookup env fn with
+         | None -> None
+         | Some scheme ->
+           let result = Types.fresh () in
+           (try
+              Types.unify
+                (signature_of env fn scheme)
+                (Types.IFn ([ Types.iref target.Ast.ann; index.Ast.ann ], wrap result, Types.REmpty));
+              Some result
+            with
+            | Types.Type_error _ -> None)
+       in
        (match Registry.indexed registry owner (Option.value (concrete index.Ast.ann) ~default:"") with
-        | Some { Registry.get = Some fn; _ } ->
-          (match lookup env fn with
-           | None -> None
-           | Some scheme ->
-             let result = Types.fresh () in
-             (try
-                Types.unify
-                  (signature_of env fn scheme)
-                  (Types.IFn ([ target.Ast.ann; index.Ast.ann ], result, Types.REmpty));
-                Some result
-              with
-              | Types.Type_error _ -> None))
+        | Some { Registry.slice = Some fn; _ } -> answered fn Fun.id
+        | Some { Registry.get = Some fn; _ } -> answered fn Types.iref
         | _ -> None))
 
 let binop_result registry (op : Ast.binop) a b =
@@ -4701,7 +5179,8 @@ let rec row_param_in names (t : Ast.type_expr) =
      | None -> within (List.concat_map snd row))
   | Ast.Ty_app (_, args) | Ast.Ty_tuple args -> within args
   | Ast.Ty_record fields -> within (List.map snd fields)
-  | Ast.Ty_variadic inner | Ast.Ty_spread inner | Ast.Ty_assoc (inner, _) | Ast.Ty_bind (_, inner) ->
+  | Ast.Ty_variadic inner | Ast.Ty_spread inner | Ast.Ty_assoc (inner, _) | Ast.Ty_bind (_, inner)
+  | Ast.Ty_ref (_, inner) | Ast.Ty_mut inner ->
     row_param_in names inner
   | Ast.Ty_name _ -> None
 
@@ -5009,8 +5488,11 @@ let written_parts env v name args =
 (* A tuple, an anonymous record and a function have no declaration to
    implement a trait on, so they never do, even where a printing bound admits
    one structurally. *)
+(* A reference implements whatever its referent does, since a method call
+   reaches through it. *)
 let rec implements (t : Types.infer_ty) trait =
   match Types.repr t with
+  | Types.INamed (name, [ inner ]) when String.equal name Types.ref_name -> implements inner trait
   | Types.ITuple _ | Types.IRecord _ | Types.IFn _ -> false
   | t when Types.is_absent t -> true
   | t ->
@@ -5075,6 +5557,8 @@ let rec written_type span (t : Types.ty) : Ast.type_expr option =
     Some (if opened then written @ [ Ast.open_row, [] ] else written)
   in
   match t with
+  | Types.Named (n, [ inner ]) when String.equal n Types.ref_name ->
+    Option.bind (written_type span inner) (fun w -> at (Ast.Ty_ref (false, w)))
   | Types.Named (n, []) | Types.Sum (n, []) -> at (Ast.Ty_name n)
   | Types.Named (n, args) | Types.Sum (n, args) ->
     if List.exists (function Types.Pack _ -> true | _ -> false) args
@@ -5092,8 +5576,29 @@ let rec written_type span (t : Types.ty) : Ast.type_expr option =
 let rec infer_expr ?expected ?at_root ?root_body env ctx (e : Ast.expr) : checked_expr =
   match expected, e.Ast.it with
   | Some t, it when is_trait_type t && (match it with `Match_expr _ -> false | _ -> true) ->
-    lowered_now ctx.registry (coerced t (located ctx e (fun () -> infer_expr_impl ?at_root ?root_body env ctx e)))
-  | _ -> located ctx e (fun () -> infer_expr_impl ?expected ?at_root ?root_body env ctx e)
+    lowered_now ctx.registry (coerced t (located ctx e (fun () -> handed_as_written env (infer_expr_impl ?at_root ?root_body env ctx e))))
+  | _ -> located ctx e (fun () -> handed_as_written env (infer_expr_impl ?expected ?at_root ?root_body env ctx e))
+
+(* What each argument of a call is asked for by the parameter it is handed to. *)
+and handed_as_written env (c : checked_expr) : checked_expr =
+  let check name (args : checked_expr list) =
+    match fn_perms_of name with
+    | Some (requirements, _) ->
+      let rec each rs (args : checked_expr list) =
+        match rs, args with
+        | r :: rs, a :: args ->
+          require_argument env name r a;
+          each rs args
+        | _ -> ()
+      in
+      each requirements args
+    | None -> ()
+  in
+  (match c.Ast.it with
+   | `Call ({ Ast.it = `Var name; _ }, args) -> check name args
+   | `Bound_call (receiver, name, d, args) -> check (Ast.method_name d.Ast.dp_trait name) (receiver :: args)
+   | _ -> ());
+  c
 
 and located ctx (e : Ast.expr) check : checked_expr =
   let checked =
@@ -5267,6 +5772,7 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
        let target = Types.instantiate scheme in
        let value = infer_expr ~expected:target env ctx v in
        Types.unify target value.Ast.ann;
+       reassigned env span name value;
        node target (`Assign (name, value)))
   | `Unop (((Ast.Neg | Ast.Bit_not) as op), a) ->
     let a = infer_expr env ctx a in
@@ -5316,6 +5822,7 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
        let v = infer_expr env ctx v in
        let result = binop_result ctx.registry op target v.Ast.ann in
        Types.unify target result;
+       reassigned env span name v;
        (* No in-place entry exists, so it derives from the plain operator. *)
        if walking ()
        then (
@@ -5323,35 +5830,43 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
          node target (`Assign (name, lowered_now ctx.registry (node target (`Binop (op, current, v))))))
        else node target (`Compound (op, name, v)))
   | `Compound_index (op, target, index, v) ->
-    let target = infer_expr env ctx target in
+    let target, index, element = indexed env ctx ~place:true target index in
+    require_interior env target;
     if Types.concrete target.Ast.ann = Some Types.Str
     then fail target.Ast.span "A string cannot be assigned into.";
-    let index = infer_expr env ctx index in
-    let current =
-      match declared_index env ctx.registry target index with
-      | Some result -> result
-      | None ->
-        unify_at index.Ast.span Types.IInt index.Ast.ann;
-        element_of ctx.registry target
-    in
+    let current = Option.value element ~default:(unknown_ty ()) in
+    let v = infer_expr env ctx v in
+    unify_at span current (binop_result ctx.registry op current v.Ast.ann);
+    (* One `get_mut`, read and written through, as `x += v` is one place. *)
+    if walking ()
+    then (
+      let found = lowered_now ctx.registry (node (Types.iref current) (`Index_ref (true, target, index))) in
+      let found, found_again = once ctx found in
+      let read = node current (`Deref found_again) in
+      let combined = lowered_now ctx.registry (node current (`Binop (op, read, v))) in
+      node current (`Deref_assign (found, combined)))
+    else node current (`Compound_index (op, target, index, v))
+  | `Compound_field (op, target, label, v) when String.equal label Ast.deref_label ->
+    let r = infer_expr env ctx target in
+    let current = referent r in
+    require_writable_ref env r;
     let v = infer_expr env ctx v in
     unify_at span current (binop_result ctx.registry op current v.Ast.ann);
     if walking ()
     then (
-      let target, target_again = once ctx target in
-      let index, index_again = once ctx index in
-      let read = lowered_now ctx.registry (node current (`Index (target_again, index_again))) in
-      let combined = lowered_now ctx.registry (node current (`Binop (op, read, v))) in
-      lowered_now ctx.registry (node current (`Index_assign (target, index, combined))))
-    else node current (`Compound_index (op, target, index, v))
+      let r, r_again = once ctx r in
+      let combined = lowered_now ctx.registry (node current (`Binop (op, node current (`Deref r_again), v))) in
+      node current (`Deref_assign (r, combined)))
+    else node current (`Compound_field (op, r, label, v))
   | `Compound_field (op, target, label, v) ->
-    let target = infer_expr env ctx target in
+    let target = auto_deref (infer_place env ctx target) in
+    require_interior env target;
     let current = field_of target label in
     let v = infer_expr env ctx v in
     unify_at span current (binop_result ctx.registry op current v.Ast.ann);
     if walking ()
     then (
-      let target, target_again = once ctx target in
+      let target, target_again = once_place ctx target in
       let read = node current (`Field (target_again, label)) in
       let combined = lowered_now ctx.registry (node current (`Binop (op, read, v))) in
       node current (`Field_assign (target, label, combined)))
@@ -5886,6 +6401,49 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
       | Some ann -> { Ast.it = `Int 0; span = receiver.Ast.span; ann }
       | None -> infer_expr env ctx receiver
     in
+    let written_depth = reference_depth receiver.Ast.ann in
+    let receiver = auto_deref receiver in
+    (* `c.bump()` hands `bump` the place `c` names when it takes `&self`. *)
+    (* A method that writes its receiver reaches an element through
+       `get_mut`, as `xs[i].x = v` does. *)
+    let rec as_written (c : checked_expr) : checked_expr =
+      match c.Ast.it with
+      | `Index (target, index) when not (Types.is_array (Option.value (Types.concrete target.Ast.ann) ~default:Types.Unit)) ->
+        require_interior env target;
+        let found =
+          lowered_now ctx.registry (Ast.annotated c.Ast.span (Types.iref c.Ast.ann) (`Index_ref (true, target, index)))
+        in
+        Ast.annotated c.Ast.span c.Ast.ann (`Deref found)
+      | `Field (target, label) -> { c with Ast.it = `Field (as_written target, label) }
+      | _ -> c
+    in
+    let receiver_for (fn : Types.infer_ty) name =
+      let writes =
+        match fn_perms_of name with
+        | Some ((Writing | Stored) :: _, _) -> true
+        | _ -> false
+      in
+      let receiver = if writes then as_written receiver else receiver in
+      match Types.repr fn with
+      | Types.IFn (self :: _, _, _) when is_reference self && not (is_reference receiver.Ast.ann) ->
+        let mut =
+          match fn_perms_of name with
+          | Some (Writing :: _, _) -> true
+          | _ -> false
+        in
+        if mut then require_interior env receiver;
+        borrowed mut receiver
+      | _ -> receiver
+    in
+    (* The receiver as written, made what the method was handed: read through
+       the references it was reached by, or referred to. *)
+    let as_passed (passed : checked_expr) (written : Ast.expr) =
+      let rec deref n (w : Ast.expr) = if n <= 0 then w else deref (n - 1) (Ast.at w.Ast.span (`Deref w)) in
+      let have = reference_depth passed.Ast.ann in
+      if have > written_depth
+      then Ast.at written.Ast.span (`Ref ((match passed.Ast.it with `Ref (mut, _) -> mut | _ -> false), written))
+      else deref (written_depth - have) written
+    in
     if walking () then Option.iter (ops ()).wake (Types.infer_type_name receiver.Ast.ann);
     let owners =
       List.sort_uniq
@@ -5946,7 +6504,11 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
               (* A generic parameter only says how many a lambda takes once the
                  receiver has bound it. This instantiation is read and dropped;
                  the call makes its own. *)
-              (try Types.unify self receiver.Ast.ann with
+              (try
+                 Types.unify
+                   self
+                   (if is_reference self then Types.iref receiver.Ast.ann else receiver.Ast.ann)
+               with
                | _ -> ());
               rest
             | _ -> [])
@@ -6012,6 +6574,7 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
           | Some u -> u.u_ty
           | None -> Types.instantiate scheme
         in
+        let receiver = receiver_for fn as_function in
         let passed =
           receiver.Ast.ann :: List.map (fun (a : checked_expr) -> a.Ast.ann) args
         in
@@ -6141,9 +6704,17 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
             | Types.INamed (named, _) -> String.equal named trait
             | _ -> false
           in
+          (* A table's slot is handed the reference; a bound's impl is
+             found from the value, which its lowering then refers to. *)
+          let self_param =
+            match m.Ast.ms_params with
+            | receiver_param :: _ when dynamic && Ast.takes_reference receiver_param ->
+              Types.iref receiver.Ast.ann
+            | _ -> receiver.Ast.ann
+          in
           let fn =
             Types.IFn
-              ( receiver.Ast.ann
+              ( self_param
                 :: List.map (fun (p : Ast.param) -> annotated_or_fresh p.Ast.ty) rest
               , annotated_or_fresh m.Ast.ms_signature.Ast.ret
               , (match m.Ast.ms_signature.Ast.row with
@@ -6179,7 +6750,7 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
           Types.unify
             unified
             (Types.IFn
-               ( receiver.Ast.ann :: List.map (fun (a : checked_expr) -> a.Ast.ann) args
+               ( self_param :: List.map (fun (a : checked_expr) -> a.Ast.ann) args
                , ret
                , row ));
           (* What the call takes control of is answered through the handlers
@@ -6307,6 +6878,7 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
            | None, None -> missing Types.fresh
          in
          let associated = Hashtbl.mem ctx_associated (owner, name) in
+         let receiver = if associated then receiver else receiver_for fn (entry_in_reach owner) in
          let passed =
            let given = List.map (fun (a : checked_expr) -> a.Ast.ann) args in
            if associated then given else receiver.Ast.ann :: given
@@ -6346,13 +6918,13 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
            (match !expansions, !recording, e.Ast.it with
             | Some lowered, Some table, `Method_call (written_receiver, _, _, written_args, _) ->
               let callee = Ast.at span (`Var u.u_decl.wd_name) in
-              let written_all = if associated then written_args else written_receiver :: written_args in
+              let written_all = if associated then written_args else as_passed receiver written_receiver :: written_args in
               let call = Ast.at span (`Call (callee, written_all)) in
               table := (callee, fn) :: (call, ret) :: !table;
               lowered := (e, call) :: !lowered
             | _, _, `Method_call (written_receiver, _, _, written_args, _) when Option.is_some !noting ->
               let callee = Ast.at span (`Var u.u_decl.wd_name) in
-              let written_all = if associated then written_args else written_receiver :: written_args in
+              let written_all = if associated then written_args else as_passed receiver written_receiver :: written_args in
               let call = Ast.at span (`Call (callee, written_all)) in
               Option.iter
                 (fun n ->
@@ -6437,7 +7009,7 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
         (fun () ->
           let handed = if is_plain signature then ctx.handed_answer else None in
           let check () =
-            in_function_body ?handed ctx ~ret:declared_ret ~row (fun () ->
+            in_function_body ?handed ?written:signature.Ast.ret ctx ~ret:declared_ret ~row (fun () ->
               if root_body then root_block scope ctx body else infer_block scope ctx body)
           in
           if may_convert then noted check else check (), ([], { n_types = []; n_runs = [] }))
@@ -6690,13 +7262,15 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
             Types.FEmpty))
       (`Record_lit fields)
   | `Field (target, label) ->
-    let target = infer_expr env ctx target in
+    let target = auto_deref (infer_expr env ctx target) in
     node (field_of target label) (`Field (target, label))
   | `Field_assign (target, label, v) ->
-    let target = infer_expr env ctx target in
+    let target = auto_deref (infer_place env ctx target) in
+    require_interior env target;
     let declared = field_of target label in
     let v = infer_expr ~expected:declared env ctx v in
     unify_at v.Ast.span declared v.Ast.ann;
+    stored_in_field env target label v;
     node v.Ast.ann (`Field_assign (target, label, v))
   | `Tuple items ->
     let items = List.map (infer_expr env ctx) items in
@@ -6704,7 +7278,7 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
       (Types.ITuple (List.map (fun (i : checked_expr) -> i.Ast.ann) items))
       (`Tuple items)
   | `Tuple_get (target, index) ->
-    let target = infer_expr env ctx target in
+    let target = auto_deref (infer_expr env ctx target) in
     (match Types.repr target.Ast.ann with
      | Types.ITuple items ->
        let items = Types.expand items in
@@ -6733,17 +7307,34 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
          "Cannot take a field of %s."
          (Types.string_of_infer_ty other))
   | `Index (target, index) ->
-    let target = infer_expr env ctx target in
-    let index = infer_expr env ctx index in
-    (match declared_index env ctx.registry target index with
-     | Some result -> lowered_now ctx.registry (node result (`Index (target, index)))
-     | None when !current.unknown (fun () -> false) (fun () -> is_unknown target.Ast.ann) ->
-       node (unknown_ty ()) (`Index (target, index))
-     | None ->
-       unify_at index.Ast.span Types.IInt index.Ast.ann;
-       lowered_now ctx.registry (node (element_of ctx.registry target) (`Index (target, index))))
+    let target, index, element = indexed env ctx ~place:false target index in
+    (match element with
+     | Some element -> node element (`Index (target, index))
+     | None -> node (unknown_ty ()) (`Index (target, index)))
+  | `Ref (mut, { Ast.it = `Index (target, index); _ }) ->
+    let target, index, element = indexed env ctx ~place:true target index in
+    if mut then require_interior env target;
+    (match element with
+     | Some element -> lowered_now ctx.registry (node (Types.iref element) (`Index_ref (mut, target, index)))
+     | None -> node (unknown_ty ()) (`Index_ref (mut, target, index)))
+  | `Ref (mut, target) ->
+    let target = infer_place env ctx target in
+    if mut then require_interior env target;
+    node (Types.iref target.Ast.ann) (`Ref (mut, target))
+  | `Deref r ->
+    let r = infer_expr env ctx r in
+    node (referent r) (`Deref r)
+  | `Deref_assign (r, v) ->
+    let r = infer_expr env ctx r in
+    let inner = referent r in
+    require_writable_ref env r;
+    let v = infer_expr ~expected:inner env ctx v in
+    unify_at v.Ast.span inner v.Ast.ann;
+    if is_ref_ty inner && value_mut env r then require_writable_ref env v;
+    node v.Ast.ann (`Deref_assign (r, v))
   | `Index_assign (target, index, v) ->
-    let target = infer_expr env ctx target in
+    let target = auto_deref (infer_place env ctx target) in
+    require_interior env target;
     if Types.concrete target.Ast.ann = Some Types.Str
     then fail target.Ast.span "A string cannot be assigned into.";
     let index = infer_expr env ctx index in
@@ -6751,7 +7342,62 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
     let element = element_of ctx.registry target in
     let v = infer_expr ~expected:element env ctx v in
     unify_at v.Ast.span element v.Ast.ann;
+
     lowered_now ctx.registry (node v.Ast.ann (`Index_assign (target, index, v)))
+
+and referent (r : checked_expr) =
+  match Types.repr r.Ast.ann with
+  | Types.INamed (name, [ inner ]) when String.equal name Types.ref_name -> inner
+  | Types.IVar _ ->
+    let inner = Types.fresh () in
+    unify_at r.Ast.span (Types.iref inner) r.Ast.ann;
+    inner
+  | other ->
+    fail
+      r.Ast.span
+      "Only a reference is read through with '.*', and this is %s."
+      (Types.string_of_infer_ty other)
+
+(* The target and index checked, and what the element is, [None] where a meta
+   block could still decide. *)
+and indexed env ctx ~place target index =
+  let target = auto_deref (if place then infer_place env ctx target else infer_expr env ctx target) in
+  let index = infer_expr env ctx index in
+  match declared_index env ctx.registry target index with
+  | Some result -> target, index, Some result
+  | None when !current.unknown (fun () -> false) (fun () -> is_unknown target.Ast.ann) -> target, index, None
+  | None ->
+    unify_at index.Ast.span Types.IInt index.Ast.ann;
+    target, index, Some (element_of ctx.registry target)
+
+(* A place is read without copying it, so a write lands where it was written:
+   an element reached through an index is the one `get_mut` refers to. *)
+and infer_place env ctx (e : Ast.expr) : checked_expr =
+  let rec chain (e : Ast.expr) =
+    match e.Ast.it with
+    | `Index _ -> true
+    | `Field (target, _) -> chain target
+    | _ -> false
+  in
+  match e.Ast.it with
+  | `Index (target, index) ->
+    located ctx e (fun () ->
+      let target, index, element = indexed env ctx ~place:true target index in
+      require_interior env target;
+      match element with
+      | Some element ->
+        let found =
+          lowered_now
+            ctx.registry
+            (Ast.annotated e.Ast.span (Types.iref element) (`Index_ref (true, target, index)))
+        in
+        Ast.annotated e.Ast.span element (`Deref found)
+      | None -> Ast.annotated e.Ast.span (unknown_ty ()) (`Index (target, index)))
+  | `Field (target, label) when chain target ->
+    located ctx e (fun () ->
+      let target = auto_deref (infer_place env ctx target) in
+      Ast.annotated e.Ast.span (field_of target label) (`Field (target, label)))
+  | _ -> infer_expr env ctx e
 
 (* What an argument contributes to the callee's parameter list: one type, or
    however many a spread's tuple holds. *)
@@ -7181,8 +7827,10 @@ and declare_impls registry (body : Ast.stmt list) =
              (* By the names written: `Index<Int> for List<T>` is every List. *)
              | t when String.equal t Core.index ->
                Registry.register_index_get registry type_name (written_name ()) (entry_name "get")
-             | t when String.equal t Core.index_set ->
-               Registry.register_index_set registry type_name (written_name ()) (entry_name "set")
+             | t when String.equal t Core.slice ->
+               Registry.register_slice registry type_name (written_name ()) (entry_name "slice")
+             | t when String.equal t Core.index_mut ->
+               Registry.register_index_mut registry type_name (written_name ()) (entry_name "get_mut")
              | t when String.equal t Core.from_array ->
                with_type_params type_params (fun () ->
                  let element = one_argument () in
@@ -7375,6 +8023,19 @@ and conforming_method
   in
   let declared_params = without_self r.Ast.ms_params
   and defined_params = without_self m.Ast.md_params in
+  (match r.Ast.ms_params, m.Ast.md_params with
+   | ({ Ast.name = "self"; _ } as declared) :: _, ({ Ast.name = "self"; _ } as defined) :: _
+     when Ast.takes_reference declared <> Ast.takes_reference defined ->
+     let shown (p : Ast.param) = Option.value (Ast.receiver_written p) ~default:"self" in
+     fail
+       span
+       "'%s' for '%s' takes '%s' as '%s', but the trait declares '%s'."
+       trait
+       type_name
+       r.Ast.ms_name
+       (shown defined)
+       (shown declared)
+   | _ -> ());
   if List.length declared_params <> List.length defined_params
   then
     fail
@@ -7578,6 +8239,10 @@ and declare_type_bodies (body : Ast.stmt list) =
           with_type_params type_params (fun () ->
             match body with
             | Ast.T_fields fields ->
+              List.iter
+                (fun (f : Ast.field) ->
+                  if requirement_of (Some f.Ast.f_ty) = Writing then Hashtbl.replace mut_ref_fields (name, f.Ast.f_name) ())
+                fields;
               Product
                 ( vars
                 , List.fold_right
@@ -7743,6 +8408,7 @@ and declared_scheme type_params body =
     { Types.quantified; quantified_rows = []; quantified_fields = []; body }
 
 and hoist env (body : Ast.stmt list) =
+  List.iter note_decl_perms body;
   List.iter
     (fun (s : Ast.stmt) ->
       match s.Ast.it with
@@ -7782,7 +8448,7 @@ and hoist env (body : Ast.stmt list) =
                parameter the author did write. The walk binds it anyway, since
                nothing generalizes it later. *)
             | [] when not (walking ()) -> ()
-            | { Ast.name = "self"; _ } :: rest ->
+            | ({ Ast.name = "self"; _ } as receiver) :: rest ->
               let mangled = Ast.impl_method_name trait type_name m.Ast.md_name in
               let types, values = split_static m.Ast.md_signature.Ast.static_params in
               let type_params = impl_params @ type_params_of s.Ast.span types in
@@ -7790,7 +8456,7 @@ and hoist env (body : Ast.stmt list) =
               Hashtbl.replace unchecked mangled None;
               with_type_params type_params (fun () ->
                 let param_types =
-                  self_ty s.Ast.span type_name (List.map fst impl_params)
+                  receiver_ty receiver (self_ty s.Ast.span type_name (List.map fst impl_params))
                   :: List.map (fun (p : Ast.param) -> annotated_or_fresh p.Ast.ty) rest
                 in
                 let row =
@@ -8401,6 +9067,7 @@ and infer_stmt_impl ~generalize env ctx assigned (s : Ast.stmt) : checked_stmt =
          (let env_vars, env_rows, env_fields = env_free_all env in
           Types.generalize ~env_vars ~env_rows ~env_fields declared)
        else Types.mono declared);
+    declared_perm env span name annotation declared init;
     node (`Var_decl (name, annotation, init))
   | `Block body ->
     let scope = new_env (Some env) in
@@ -8472,11 +9139,13 @@ and infer_stmt_impl ~generalize env ctx assigned (s : Ast.stmt) : checked_stmt =
     in
     let scope = new_env (Some env) in
     List.iter2
-      (fun (p : Ast.param) ty -> bind scope p.Ast.name (Types.mono ty))
+      (fun (p : Ast.param) ty ->
+        bind scope p.Ast.name (Types.mono ty);
+        param_perm scope p)
       params
       param_types;
     let body =
-      in_function_body ctx ~ret:declared_ret ~row:declared_row (fun () ->
+      in_function_body ?written:signature.Ast.ret ctx ~ret:declared_ret ~row:declared_row (fun () ->
         infer_block scope ctx body)
     in
     let fn_type = Types.IFn (param_types, declared_ret, declared_row) in
@@ -8554,7 +9223,7 @@ and infer_stmt_impl ~generalize env ctx assigned (s : Ast.stmt) : checked_stmt =
           let scope = new_env (Some env) in
           List.iter2 (bind_param scope) m.Ast.md_params param_types;
           let body =
-            in_function_body ctx ~ret:declared_ret ~row:declared_row (fun () ->
+            in_function_body ?written:m.Ast.md_signature.Ast.ret ctx ~ret:declared_ret ~row:declared_row (fun () ->
               infer_block scope ctx m.Ast.md_body)
           in
           let fn_type = Types.IFn (param_types, declared_ret, declared_row) in
@@ -8609,6 +9278,12 @@ and infer_stmt_impl ~generalize env ctx assigned (s : Ast.stmt) : checked_stmt =
       | Some e ->
         let e' = infer_expr ~expected env ctx e in
         unify_at e'.Ast.span expected e'.Ast.ann;
+        if !result_writable && not (if is_ref_ty e'.Ast.ann then value_mut env e' else store_ok env e')
+        then
+          fail
+            e'.Ast.span
+            "The function answers with a writable value, and this is read-only: %s."
+            (read_only_because env e');
         Some e'
     in
     node (`Return e)
@@ -8736,7 +9411,14 @@ and infer_match
     -> checked_expr * (Ast.pattern * 'c) list
   =
   fun env ctx span scrutinee cases arm_body ->
-  let scrutinee = infer_expr env ctx scrutinee in
+  let written = infer_expr env ctx scrutinee in
+  let scrutinee = auto_deref written in
+  (* Matched through a reference, each binding is a reference into the
+     payload, as writable as the one matched through; matched as a value, a
+     copy as writable as the value. *)
+  let referred = is_ref_ty written.Ast.ann in
+  let bound_writable = value_mut env (if referred then written else scrutinee) in
+  let matched_as = if referred then written else scrutinee in
   let not_a_sum other =
     fail
       scrutinee.Ast.span
@@ -8767,7 +9449,7 @@ and infer_match
   in
   (match matched with
    | None ->
-     scrutinee, List.map (fun (pattern, body) -> pattern, arm_body (new_env (Some env)) [] body) cases
+     matched_as, List.map (fun (pattern, body) -> pattern, arm_body (new_env (Some env)) [] body) cases
    | Some (sum, sum_args) ->
     let vars, variants =
       match Hashtbl.find_opt ctx_types sum with
@@ -8876,7 +9558,9 @@ and infer_match
       List.iter
         (fun (l, name) ->
           match List.assoc_opt l expected with
-          | Some ty -> bind scope name (Types.mono ty)
+          | Some ty ->
+            bind scope name (Types.mono (if referred then Types.iref ty else ty));
+            bind_perm scope name ~mut:false ~value:bound_writable ~param:false
           | None -> fail span "Variant '%s' has no field '%s'." variant l)
         bindings;
       if refinement = []
@@ -8944,7 +9628,7 @@ and infer_match
         if (not (List.mem name !covered)) && reachable declared
         then fail span "This match does not cover '%s'." name)
       variants;
-    scrutinee, cases)
+    matched_as, cases)
 
 (* The row work is the same wherever a `run` stands; [answer] is what its
    handlers' methods that take control answer. *)
@@ -9811,7 +10495,12 @@ and handed_lambda ?expected ?(at_root = false) env ctx span params (signature : 
       a
   in
   let scope = new_env (Some env) in
-  List.iter2 (fun (p : Ast.param) ty -> bind scope p.Ast.name (Types.mono ty)) surface param_types;
+  List.iter2
+    (fun (p : Ast.param) ty ->
+      bind scope p.Ast.name (Types.mono ty);
+      param_perm scope p)
+    surface
+    param_types;
   let handlers =
     List.map
       (fun label ->
@@ -10530,8 +11219,10 @@ let check_instance ?home ~registry (d : walk_decl) (key : Key.t) ~name ~(body : 
     let params = d.wd_params in
     let param_types =
       match d.wd_impl, params with
-      | Some (_, type_name, impl_params), { Ast.name = "self"; _ } :: rest ->
-        self_ty d.wd_span type_name (List.map (fun (p : Ast.type_param) -> p.Ast.tp_name) impl_params)
+      | Some (_, type_name, impl_params), ({ Ast.name = "self"; _ } as receiver) :: rest ->
+        receiver_ty
+          receiver
+          (self_ty d.wd_span type_name (List.map (fun (p : Ast.type_param) -> p.Ast.tp_name) impl_params))
         :: List.map (fun (p : Ast.param) -> annotated_or_fresh p.Ast.ty) rest
       | _ -> List.map (fun (p : Ast.param) -> annotated_or_fresh p.Ast.ty) params
     in
@@ -10651,7 +11342,7 @@ let check_instance ?home ~registry (d : walk_decl) (key : Key.t) ~name ~(body : 
           open_defer := defer;
           pending_values := pending;
           walk_locals := locals)
-        (fun () -> in_function_body ctx ~ret ~row (fun () -> infer_block scope ctx body))
+        (fun () -> in_function_body ?written:d.wd_sig.Ast.ret ctx ~ret ~row (fun () -> infer_block scope ctx body))
     in
     (let typed = without_handlers key in
      let answered =
@@ -11032,7 +11723,12 @@ module Walk = struct
   (* Not a copy: what the check declares at the top level while the block is
      checked, as the copies a run's transform makes, is reached from it. *)
   let meta_env (session : Session.t) ~hidden =
-    { bindings = Hashtbl.create 16; parent = Some session.Session.env; open_names = Hashtbl.create 16; hides = Some hidden }
+    { bindings = Hashtbl.create 16
+    ; perms = Hashtbl.create 16
+    ; parent = Some session.Session.env
+    ; open_names = Hashtbl.create 16
+    ; hides = Some hidden
+    }
 
   (* A statement checked apart from whatever the walk was in the middle of: its
      own row, so nothing the interrupted check was building reaches it. *)

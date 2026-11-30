@@ -5,7 +5,7 @@ impl Describe for String { fn describe(self): String { return "'" + self + "'"; 
 
 impl Describe for List<T: Describe> {
     fn describe(self): String {
-        var out = "[";
+        var mut out = "[";
         for (x in self) { out = out + x.describe() + " "; }
         return out + "]";
     }

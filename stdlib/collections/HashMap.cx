@@ -36,8 +36,8 @@ type HashMap<K, V> {
 }
 
 fn filled(capacity: Int): List<Int> {
-    var slots: List<Int> = [];
-    var at = 0;
+    var mut slots: List<Int> = [];
+    var mut at = 0;
     while (at < capacity) {
         slots.push(empty());
         at = at + 1;
@@ -46,7 +46,7 @@ fn filled(capacity: Int): List<Int> {
 }
 
 /** An empty map. */
-fn new<K, V>(): HashMap<K, V> {
+fn new<K, V>(): mut HashMap<K, V> {
     var keys: List<K> = [];
     var vals: List<V> = [];
     return HashMap {
@@ -62,8 +62,8 @@ fn start_at<K: Hash>(key: K, capacity: Int): Int {
 
 // The index into `keys` for this key, or `empty` when it is absent.
 fn find<K: Hash, V>(map: HashMap<K, V>, key: K): Int {
-    var at = start_at(key, map.capacity);
-    var probes = 0;
+    var mut at = start_at(key, map.capacity);
+    var mut probes = 0;
     while (probes < map.capacity) {
         var slot = map.slots[at];
         if (slot == empty()) { return empty(); }
@@ -88,7 +88,7 @@ fn probe_insert<K: Hash, V>(
     while (probes < capacity) {
         var slot = slots[at];
         if (slot == empty()) {
-            var insert_at = at;
+            var mut insert_at = at;
             if (vacated != empty()) { insert_at = vacated; }
             slots[insert_at] = keys.len();
             keys.push(key);
@@ -137,7 +137,7 @@ impl HashMap<K, V> {
     }
 
     /** Sets the key's value, replacing whatever it had, growing if needed. */
-    fn set(self, key: K, value: V) {
+    fn set(mut self, key: K, value: V) {
         if (self.size * 2 >= self.capacity) { self.grow(); }
         if (probe_insert(self.slots, self.keys, self.vals, self.capacity, key, value)) {
             self.size = self.size + 1;
@@ -171,8 +171,8 @@ impl HashMap<K, V> {
     // tombstoned.
     /** Every key the map holds, in no particular order. */
     fn keys(self): List<K> {
-        var out: List<K> = [];
-        var at = 0;
+        var mut out: List<K> = [];
+        var mut at = 0;
         while (at < self.capacity) {
             var slot = self.slots[at];
             if (slot >= 0) { out.push(self.keys[slot]); }
@@ -182,13 +182,13 @@ impl HashMap<K, V> {
     }
 
     /** Doubles the capacity and re-places every key. Called by `set`. */
-    fn grow(self) {
+    fn grow(mut self) {
         var was = self.capacity;
         self.capacity = was * 2;
         var slots = filled(self.capacity);
         var keys: List<K> = [];
         var vals: List<V> = [];
-        var at = 0;
+        var mut at = 0;
         while (at < was) {
             var slot = self.slots[at];
             if (slot >= 0) {

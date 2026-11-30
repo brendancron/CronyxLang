@@ -7,7 +7,7 @@ trait Defaulted {
 fn derive(shape: TypeShape) for Defaulted {
     match shape {
         TypeShape.Product(t, _, fields) => {
-            var entries: List<FieldInit> = [];
+            var mut entries: List<FieldInit> = [];
             for (f in fields) {
                 var label = str(f.name);
                 entries.push(FieldInit { name: f.name, value: code("<" + label + ">") });

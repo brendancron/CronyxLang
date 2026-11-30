@@ -26,11 +26,10 @@ fn handled(op: MethodSig): MethodSig {
     if (!takes_control(op)) { return op; }
 
     var answer = TypeExpr.of(TypeKind.Named("R".as_name()));
-    var resumes = TypeExpr.of(TypeKind.Named("Unit".as_name()));
-    match op.signature.ret {
-        Option.Some(t) => { resumes = t; }
-        _ => {}
-    }
+    var resumes = match op.signature.ret {
+        Option.Some(t) => t,
+        _ => TypeExpr.of(TypeKind.Named("Unit".as_name())),
+    };
 
     var params: List<Param> = [];
     for (p in op.params) { params.push(p); }

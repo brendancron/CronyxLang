@@ -1,18 +1,18 @@
 type Stack { n: Int }
 
 impl Stack {
-    fn push(self, v: Int) {
+    fn push(mut self, v: Int) {
         self.n = self.n + v;
     }
 }
 
-var xs = [1, 2, 3];
+var mut xs = [1, 2, 3];
 xs.push(4);
 print(str(xs.len()) + " " + str(xs[3]) + " " + str(typeof(xs).name));
 
 var ys = [1, 2];
 print(str(ys.len()) + " " + str(typeof(ys).name));
 
-var s = Stack { n: 0 };
+var mut s = Stack { n: 0 };
 s.push(5);
 print(s.n);

@@ -1,7 +1,7 @@
 flat type Pair<T> { a: T, b: T }
 
 fn swapped<T>(p: Pair<T>): Pair<T> {
-    var q = p;
+    var mut q = p;
     q.a = p.b;
     q.b = p.a;
     return q;
@@ -14,7 +14,7 @@ print(q.a);
 
 fn same<T>(x: T): T { return x; }
 
-var r = same(p);
+var mut r = same(p);
 r.a = 50;
 print(p.a);
 print(r.a);

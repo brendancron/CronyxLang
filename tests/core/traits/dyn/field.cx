@@ -19,7 +19,7 @@ impl Speaker for Dog {
 
 type Pen { occupant: Speaker }
 
-var pen = Pen { occupant: Cat };
+var mut pen = Pen { occupant: Cat };
 print(pen.occupant.speak());
 
 pen.occupant = Dog;

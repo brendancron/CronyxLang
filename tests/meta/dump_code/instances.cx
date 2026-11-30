@@ -11,14 +11,14 @@ fn first<T>(items: List<T>): T {
 }
 
 fn odd_sum(limit: Int): Int {
-    var total = 0;
-    for (var i = 0; i < limit; i += 1) {
+    var mut total = 0;
+    for (var mut i = 0; i < limit; i += 1) {
         if (i % 2 == 0) {
             continue;
         }
         total += i;
     }
-    var j = 0;
+    var mut j = 0;
     while (j < 1) {
         j += 1;
     }

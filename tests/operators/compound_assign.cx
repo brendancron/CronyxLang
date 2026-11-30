@@ -42,7 +42,7 @@ fn show(v: Vec2) {
     print(str(v.x) + " " + str(v.y));
 }
 
-var total = Vec2 { x: 1, y: 2 };
+var mut total = Vec2 { x: 1, y: 2 };
 total += Vec2 { x: 10, y: 20 };
 show(total);
 total -= Vec2 { x: 1, y: 1 };
@@ -59,7 +59,7 @@ total--;
 show(total);
 
 fn sum(vs: Array<Vec2>): Vec2 {
-    var acc = Vec2 { x: 0, y: 0 };
+    var mut acc = Vec2 { x: 0, y: 0 };
     for (v in vs) {
         acc += v;
     }
@@ -68,13 +68,13 @@ fn sum(vs: Array<Vec2>): Vec2 {
 
 show(sum([Vec2 { x: 1, y: 1 }, Vec2 { x: 2, y: 3 }]));
 
-var grid = [Vec2 { x: 0, y: 0 }];
+var mut grid = [Vec2 { x: 0, y: 0 }];
 grid[0] += Vec2 { x: 5, y: 6 };
 show(grid[0]);
 
 type Body { at: Vec2 }
 
-var b = Body { at: Vec2 { x: 1, y: 1 } };
+var mut b = Body { at: Vec2 { x: 1, y: 1 } };
 b.at += Vec2 { x: 2, y: 2 };
 b.at *= 2;
 show(b.at);

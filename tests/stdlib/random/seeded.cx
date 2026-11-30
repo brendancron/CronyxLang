@@ -3,8 +3,8 @@ import { Random, random_int, random_float, random_bool, choose, shuffle, seeded 
 fn roll(): <Random> Int { return random_int(1, 7); }
 
 fn rolls(): <Random> List<Int> {
-    var out: List<Int> = [];
-    for (var i = 0; i < 8; i += 1) { out.push(roll()); }
+    var mut out: List<Int> = [];
+    for (var mut i = 0; i < 8; i += 1) { out.push(roll()); }
     return out;
 }
 
@@ -16,7 +16,7 @@ print(first == again);
 print(first == other);
 
 seeded(1) {
-    var deck: List<String> = ["a", "b", "c", "d", "e"];
+    var mut deck: List<String> = ["a", "b", "c", "d", "e"];
     shuffle(deck);
     print(deck);
     print(choose(["x", "y", "z"]));
@@ -24,8 +24,8 @@ seeded(1) {
     print(random_bool());
 };
 
-var in_range = true;
-for (var i = 0; i < 1000; i += 1) {
+var mut in_range = true;
+for (var mut i = 0; i < 1000; i += 1) {
     var n = random_int(-3, 4);
     if (n < -3 || n >= 4) { in_range = false; }
 }

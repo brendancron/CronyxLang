@@ -10,6 +10,6 @@ var b = Box { v: 21 };
 b.twice { print("tick"); };
 print(b.apply { it * 2 });
 
-var queued: List<() -> <Console> Unit> = [];
+var mut queued: List<() -> <Console> Unit> = [];
 queued.push { print("queued"); };
 queued[0]();

@@ -3,13 +3,13 @@
 type Counter { value: Int }
 
 impl Counter {
-    fn zero(): Counter { return Counter { value: 0 }; }
-    fn at(start: Int): Counter { return Counter { value: start }; }
-    fn bump(self): Int { self.value = self.value + 1; return self.value; }
+    fn zero(): mut Counter { return Counter { value: 0 }; }
+    fn at(start: Int): mut Counter { return Counter { value: start }; }
+    fn bump(mut self): Int { self.value = self.value + 1; return self.value; }
 }
 
-var c = Counter.zero();
+var mut c = Counter.zero();
 print(str(c.bump()) + " " + str(c.bump()));
 
-var from_ten = Counter.at(10);
+var mut from_ten = Counter.at(10);
 print(from_ten.bump());

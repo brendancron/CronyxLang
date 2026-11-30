@@ -1,0 +1,8 @@
+get 0
+20
+get_mut 0
+get_mut 1
+get 2
+10
+get_mut 2
+[0, 5, 31]

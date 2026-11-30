@@ -16,11 +16,11 @@ fn derive(shape: TypeShape) for Show {
     match shape {
         TypeShape.Product(t, _, fields) => {
             var tname = str(t);
-            var text = code(tname);
+            var mut text = code(tname);
             for (f in fields) {
                 var field = f.name;
-                var label = str(f.name);
-                var hidden = false;
+                var mut label = str(f.name);
+                var mut hidden = false;
                 for (a in f.attrs) {
                     var attr = str(a.name);
                     if (attr == "skip") {

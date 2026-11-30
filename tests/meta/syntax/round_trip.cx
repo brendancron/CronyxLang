@@ -21,20 +21,20 @@ meta {
             }
         },
         code fn exercise(): Int {
-            var total = 0;
+            var mut total = 0;
             var (a, b) = (2, 3);
             total += a * b;
-            for (var i = 0; i < 5; i += 1) {
+            for (var mut i = 0; i < 5; i += 1) {
                 if (i == 1) { continue; } else if (i == 4) { break; }
                 total += i;
             }
-            var n = 0;
+            var mut n = 0;
             while (n < 3) { n += 1; }
-            var xs: List<Int> = [10, 20, 30];
+            var mut xs: List<Int> = [10, 20, 30];
             xs[1] = 25;
             xs[0] += 1;
             for (x in xs) { total += x; }
-            var p = Point { x: 1, y: 2 };
+            var mut p = Point { x: 1, y: 2 };
             p.x = 4;
             p.y *= 3;
             total += p.sum();
@@ -45,7 +45,7 @@ meta {
                 _ => 0
             };
             total += kind + area(Shape.Circle(2)) + area(Shape.Dot);
-            var said: List<String> = [];
+            var mut said: List<String> = [];
             {
                 defer { said.push("deferred"); }
                 said.push("first");

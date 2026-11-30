@@ -1,0 +1,10 @@
+import { source, decl_source } from "std/compiler/Printer";
+
+print(source(code {
+    var mut c = 0;
+    var r: &mut Int = &mut c;
+    r.* += 1;
+}));
+
+print(decl_source(code fn bump(&mut self, by: Int) { self.n += by; }));
+print(decl_source(code fn read(&self): Int { return self.n; }));

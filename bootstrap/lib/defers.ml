@@ -39,6 +39,7 @@ and children f (e : resolved_expr) : resolved_expr =
     | #vars as v -> (map_vars f v :> resolved_expr_kind)
     | #ops as o -> (map_ops f o :> resolved_expr_kind)
     | #logic as l -> (map_logic f l :> resolved_expr_kind)
+    | #refs as r -> (map_refs f r :> resolved_expr_kind)
     | #tuple as t -> (map_tuple f t :> resolved_expr_kind)
     | #record as r -> (map_record f r :> resolved_expr_kind)
     | #arrays as a -> (map_arrays f a :> resolved_expr_kind)

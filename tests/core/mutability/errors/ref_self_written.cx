@@ -1,0 +1,5 @@
+flat type Counter { n: Int }
+
+impl Counter {
+    fn bump(&self) { self.n = self.n + 1; }
+}

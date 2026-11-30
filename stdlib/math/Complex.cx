@@ -59,7 +59,7 @@ impl Complex {
 
 impl Add<Complex> for Complex {
     type Output = Complex;
-    fn add(self, rhs: Complex): Complex { return Complex { re: self.re + rhs.re, im: self.im + rhs.im }; }
+    fn add(self, rhs: Complex): mut Complex { return Complex { re: self.re + rhs.re, im: self.im + rhs.im }; }
 }
 
 impl Sub<Complex> for Complex {
@@ -87,11 +87,11 @@ impl Div<Complex> for Complex {
 
 impl Neg for Complex {
     type Output = Complex;
-    fn neg(self): Complex { return Complex { re: -self.re, im: -self.im }; }
+    fn neg(self): mut Complex { return Complex { re: -self.re, im: -self.im }; }
 }
 
-impl Zero for Complex { fn zero(): Complex { return Complex { re: 0.0, im: 0.0 }; } }
-impl One for Complex { fn one(): Complex { return Complex { re: 1.0, im: 0.0 }; } }
+impl Zero for Complex { fn zero(): mut Complex { return Complex { re: 0.0, im: 0.0 }; } }
+impl One for Complex { fn one(): mut Complex { return Complex { re: 1.0, im: 0.0 }; } }
 impl Num for Complex {}
 
 impl Pow<Complex> for Complex {
@@ -108,7 +108,7 @@ impl Pow<Complex> for Complex {
 impl Display for Complex {
     /** `1.0+2.0i`, `1.0-2.0i`. */
     fn fmt(self): String {
-        var sign = "+";
+        var mut sign = "+";
         if (__float_is_sign_negative(self.im) && !__float_is_nan(self.im)) { sign = "-"; }
         return str(self.re) + sign + str(__float_copysign(self.im, 1.0)) + "i";
     }

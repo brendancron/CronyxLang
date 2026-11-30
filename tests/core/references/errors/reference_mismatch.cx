@@ -1,0 +1,4 @@
+fn bump(c: &mut Int) { c.* += 1; }
+
+var n = 1;
+bump(n);

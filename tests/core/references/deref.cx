@@ -1,0 +1,24 @@
+flat type Counter { n: Int }
+type Holder { at: &Counter }
+
+fn reset(c: &mut Counter) { c.* = Counter { n: 0 }; }
+fn copy_out(c: &Counter): Counter { return c.*; }
+
+var mut c = Counter { n: 3 };
+var mut copied = copy_out(&c);
+copied.n = 100;
+print(c.n);
+
+reset(&mut c);
+print(c.n);
+
+var mut n = 1;
+var r = &mut n;
+r.* += 4;
+r.*++;
+print(n);
+
+var h = Holder { at: &c };
+var held = &h;
+c.n = 8;
+print(held.*.at.*.n);

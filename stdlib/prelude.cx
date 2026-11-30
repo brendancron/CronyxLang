@@ -36,7 +36,7 @@ global import { List } from "std/collections/List";
 global import { Map } from "std/collections/Map";
 global import {
     Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, BitNot, Eq, Ordering, PartialOrd, Neg,
-    Index, IndexSet, FromArray
+    Index, IndexMut, Slice, FromArray
 } from "std/core/Ops";
 global import { Option } from "std/core/Option";
 global import { Range } from "std/core/Range";
@@ -62,7 +62,7 @@ inline fn __root<E>(__main: () -> <E> Int): Int {
     meta {
         var performed: List<Name> = effects_of(E);
         var scheduled = __performs(performed, __named(code(Async)));
-        var body = code(__status = __main());
+        var mut body = code(__status = __main());
         if (scheduled) { body = code(__status = block_on(__main)); }
         var wanted = __wanted(performed, scheduled);
         if (wanted.len() == 0) {
@@ -70,7 +70,7 @@ inline fn __root<E>(__main: () -> <E> Int): Int {
         } else {
             var exits = wanted.contains(__named(code(Exit)));
             if (exits) { gen var ended: Option<Int> = Option.None; }
-            gen var __status = 0;
+            gen var mut __status = 0;
             gen __system_run(wanted, body);
             // The process ends once the run is left, so the `defer`s between
             // `exit` and here have run.
@@ -94,9 +94,9 @@ inline fn __meta_root<E>(main: () -> <E> Unit) {
     meta {
         var performed: List<Name> = effects_of(E);
         var scheduled = __performs(performed, __named(code(Async)));
-        var body = code(main());
+        var mut body = code(main());
         if (scheduled) { body = code(block_on(main)); }
-        var wanted: List<String> = [];
+        var mut wanted: List<String> = [];
         for (l in __wanted(performed, scheduled)) {
             if (l != __named(code(Exit))) { wanted.push(l); }
         }
@@ -115,7 +115,7 @@ fn __performs(performed: List<Name>, label: String): Bool {
 
 /** The labels to handle: those performed, and the clock when scheduling, since the scheduler reads it. */
 fn __wanted(performed: List<Name>, scheduled: Bool): List<String> {
-    var wanted: List<String> = [];
+    var mut wanted: List<String> = [];
     for (l in performed) { wanted.push(__display(l)); }
     if (scheduled) { wanted.push(__named(code(Time))); }
     return wanted;
@@ -169,7 +169,7 @@ fn __system_run(wanted: List<String>, body: Expr): Stmt {
     var inside = ValuedBlock { stmts: [Stmt.of(StmtKind.Expression(body))], value: Option.None };
     match every.kind {
         ExprKind.Run(ty, _, clauses) => {
-            var kept: List<HandlerClause> = [];
+            var mut kept: List<HandlerClause> = [];
             for (c in clauses) {
                 match c {
                     HandlerClause.Handle(t, _) => {

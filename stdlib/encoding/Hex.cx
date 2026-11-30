@@ -16,7 +16,7 @@ import { buffer } from "../io/Buffer";
 /** Two lower-case digits for each byte. */
 fn encode(bytes: Array<Byte>): String {
     var digits = "0123456789abcdef";
-    var parts: List<String> = [];
+    var mut parts: List<String> = [];
     for (b in bytes) {
         var n = b.to_int();
         parts.push(str(digits[n >> 4]));

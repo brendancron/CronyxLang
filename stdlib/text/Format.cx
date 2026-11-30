@@ -96,7 +96,7 @@ fn __bound_body(d: Decl, receiver: Expr): Option<List<Stmt>> {
     match d.kind {
         DeclKind.Fn(f) => {
             if (f.body.len() > 2 || f.params.len() != 1) { return Option.None; }
-            var out: List<Stmt> = [Stmt.of(StmtKind.Let(f.params[0].name, Option.None, Option.Some(receiver)))];
+            var mut out: List<Stmt> = [Stmt.of(StmtKind.Let(f.params[0].name, Option.None, Option.Some(receiver)))];
             for (st in f.body) { out.push(st); }
             return Option.Some(out);
         }
@@ -126,7 +126,8 @@ fn __debug_structure<T>(value: T): String {
 // The text is built a part per statement, so each `debug` of a part is a call
 // standing alone, which an `inline` one can be written in place of.
 fn __started(first: String): List<Stmt> {
-    return [Stmt.of(StmtKind.Let(__text_name(), Option.None, Option.Some(code(first))))];
+    var reassigned = TypeExpr.of(TypeKind.Mut(TypeExpr.of(TypeKind.Named("_".as_name()))));
+    return [Stmt.of(StmtKind.Let(__text_name(), Option.Some(reassigned), Option.Some(code(first))))];
 }
 
 fn __appended(part: Expr): Stmt {
@@ -241,8 +242,8 @@ impl Debug for Span { inline fn debug(self): String { return __display(self); } 
 /** The elements in order, each as `Debug` writes it: `[1, 2, 3]`. */
 impl Debug for Array<T> {
     fn debug(self): String {
-        var out = "[";
-        var i = 0;
+        var mut out = "[";
+        var mut i = 0;
         while (i < self.len()) {
             if (i > 0) { out = out + ", "; }
             out = out + debug(self[i]);
@@ -313,10 +314,10 @@ fn radix(n: Int, base: Int): String {
     }
     if (n == 0) { return "0"; }
     var digits = "0123456789abcdefghijklmnopqrstuvwxyz";
-    var rest = n;
-    var out = "";
+    var mut rest = n;
+    var mut out = "";
     while (rest != 0) {
-        var d = rest % base;
+        var mut d = rest % base;
         if (d < 0) { d = -d; }
         out = str(digits[d]) + out;
         rest = rest / base;

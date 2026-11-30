@@ -1,0 +1,19 @@
+flat type Point { x: Int, y: Int }
+type Account { balance: Int }
+
+fn moved(p: &Point): Point {
+    var mut q = p.*;
+    q.x += 10;
+    return q;
+}
+
+var ps: List<Point> = [Point { x: 1, y: 2 }];
+var mut first = ps[0];
+first.x = 5;
+print(ps[0].x);
+print(moved(&ps[0]).x);
+
+fn fresh(): mut Account { return Account { balance: 1 }; }
+var mut acct = fresh();
+acct.balance = 2;
+print(acct.balance);

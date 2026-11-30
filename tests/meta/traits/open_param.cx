@@ -1,6 +1,6 @@
 import { MethodSig, Param, Signature, TypeExpr, TypeKind } from "std/compiler/Ast";
 
-fn sig_named(name: String, ret: String): MethodSig {
+fn sig_named(name: String, ret: String): mut MethodSig {
     return MethodSig {
         name: name.as_name(),
         params: [Param { name: "self".as_name(), ty: Option.None, implicit: false }],

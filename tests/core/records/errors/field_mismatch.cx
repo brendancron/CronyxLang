@@ -1,2 +1,2 @@
-var p = { x: 1 };
+var mut p = { x: 1 };
 p.x = "s";

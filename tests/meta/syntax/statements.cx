@@ -1,12 +1,12 @@
 import { Stmt, Decl } from "std/compiler/Ast";
 
 meta {
-    var body: List<Stmt> = [];
+    var mut body: List<Stmt> = [];
     for (n in [1, 2, 3]) {
         var label = "step " + str(n);
         body.push(code { print(label); }[0]);
     }
-    var setup = code { var total = 10; total += 5; };
+    var setup = code { var mut total = 10; total += 5; };
     gen fn run_steps(): Int {
         setup;
         body;

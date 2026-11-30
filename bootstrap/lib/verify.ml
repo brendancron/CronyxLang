@@ -122,6 +122,17 @@ let rec expr (e : Ast.resolved_expr) : unit =
     expect a.Ast.span "The operand of a logical operator" Types.Bool a.Ast.ann;
     expect b.Ast.span "The operand of a logical operator" Types.Bool b.Ast.ann;
     expect span "A logical operator" Types.Bool ann
+  | `Ref (_, target) ->
+    expr target;
+    expect span "A reference" (Types.reference target.Ast.ann) ann
+  | `Deref target ->
+    expr target;
+    expect target.Ast.span "What '.*' reads" (Types.reference ann) target.Ast.ann
+  | `Deref_assign (target, v) ->
+    expr target;
+    expr v;
+    expect target.Ast.span "What '.*' writes" (Types.reference v.Ast.ann) target.Ast.ann;
+    expect span "An assignment" v.Ast.ann ann
   | `Tuple items ->
     List.iter expr items;
     expect
@@ -263,6 +274,8 @@ let rec expr (e : Ast.resolved_expr) : unit =
       (fun (name, (slot : Ast.resolved_expr)) ->
         expr slot;
         match slot.Ast.ann with
+        | Types.Fn ((Types.Named (n, [ _ ]) as receiver) :: _, _, _) when String.equal n Types.ref_name ->
+          expect slot.Ast.span "A vtable slot's receiver" receiver (Types.reference data.Ast.ann)
         | Types.Fn (receiver :: _, _, _) ->
           expect slot.Ast.span "A vtable slot's receiver" receiver data.Ast.ann
         | other ->

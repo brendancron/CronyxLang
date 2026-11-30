@@ -208,8 +208,8 @@ fn total_cmp(a: Float, b: Float): Ordering {
 
 /** The greatest common divisor, never negative. `gcd(0, 0)` is 0. */
 fn gcd(a: Int, b: Int): Int {
-    var x = abs(a);
-    var y = abs(b);
+    var mut x = abs(a);
+    var mut y = abs(b);
     while (y != 0) {
         var r = x % y;
         x = y;
@@ -229,8 +229,8 @@ fn isqrt(n: Int): Int {
     if (n < 0) { panic("isqrt takes 0 or more, not " + str(n) + "."); }
     if (n < 2) { return n; }
     // Newton's method on integers: through `Float` it is wrong above 2^53.
-    var x = n;
-    var y = n / 2 + n % 2;
+    var mut x = n;
+    var mut y = n / 2 + n % 2;
     while (y < x) {
         x = y;
         y = (x + n / x) / 2;
@@ -289,7 +289,7 @@ fn checked_sub(a: Int, b: Int): Option<Int> {
 
 /** `a * b`, or `None` outside `Int`'s range. */
 fn checked_mul(a: Int, b: Int): Option<Int> {
-    var over = false;
+    var mut over = false;
     if (a > 0) {
         if (b > 0) { over = a > __int_max() / b; } else { over = b < __int_min() / a; }
     } else if (a < 0) {
@@ -302,8 +302,8 @@ fn checked_mul(a: Int, b: Int): Option<Int> {
 /** `base` to the power `exponent`, or `None` outside `Int`'s range. Panics if `exponent` is negative. */
 fn checked_pow(base: Int, exponent: Int): Option<Int> {
     if (exponent < 0) { panic("checked_pow takes an exponent of 0 or more, not " + str(exponent) + "."); }
-    var result = 1;
-    for (var i = 0; i < exponent; i += 1) {
+    var mut result = 1;
+    for (var mut i = 0; i < exponent; i += 1) {
         match checked_mul(result, base) {
             Option.Some(n) => { result = n; }
             Option.None => { return Option.None; }
@@ -354,8 +354,8 @@ fn saturating_mul(a: Int, b: Int): Int {
 
 /** How many bits of `n` are set, counting a negative's in two's complement. */
 fn count_ones(n: Int): Int {
-    var rest = n;
-    var count = 0;
+    var mut rest = n;
+    var mut count = 0;
     while (rest != 0) {
         rest = rest & (rest - 1);
         count += 1;
@@ -366,8 +366,8 @@ fn count_ones(n: Int): Int {
 /** How many unset bits are above the highest set one. 0 for a negative. */
 fn leading_zeros(n: Int): Int {
     if (n < 0) { return 0; }
-    var rest = n;
-    var count = __int_width();
+    var mut rest = n;
+    var mut count = __int_width();
     while (rest != 0) {
         rest = rest >> 1;
         count -= 1;
@@ -378,8 +378,8 @@ fn leading_zeros(n: Int): Int {
 /** How many unset bits are below the lowest set one. Every bit of `Int` for 0. */
 fn trailing_zeros(n: Int): Int {
     if (n == 0) { return __int_width(); }
-    var rest = n;
-    var count = 0;
+    var mut rest = n;
+    var mut count = 0;
     while ((rest & 1) == 0) {
         rest = rest >> 1;
         count += 1;
@@ -406,21 +406,21 @@ fn clamp<T: PartialOrd>(x: T, low: T, high: T): T {
 }
 
 /** The number without its sign. */
-fn abs<T: Signed>(x: T): T { return x.abs(); }
+fn abs<T: Signed>(x: mut T): T { return x.abs(); }
 
 /** -1, 0 or 1 in the number's own type, as it is negative, zero or positive. */
 fn sign<T: Signed>(x: T): T { return x.sign(); }
 
 /** Every item added up, from zero. */
 fn sum<T: Num>(items: List<T>): T {
-    var total = T.zero();
+    var mut total = T.zero();
     for (x in items) { total = total + x; }
     return total;
 }
 
 /** Every item multiplied together, from one. */
 fn product<T: Num>(items: List<T>): T {
-    var total = T.one();
+    var mut total = T.one();
     for (x in items) { total = total * x; }
     return total;
 }

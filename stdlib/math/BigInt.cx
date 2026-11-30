@@ -28,12 +28,12 @@ type BigInt {
 
 impl BigInt {
     /** The integer `n`. */
-    fn of(n: Int): BigInt {
-        var digits: List<Int> = [];
-        var rest = n;
+    fn of(n: Int): mut BigInt {
+        var mut digits: List<Int> = [];
+        var mut rest = n;
         // Divided while still negative: the most negative int has no positive twin.
         while (rest != 0) {
-            var d = rest % __base();
+            var mut d = rest % __base();
             if (d < 0) { d = -d; }
             digits.push(d);
             rest = rest / __base();
@@ -43,8 +43,8 @@ impl BigInt {
 
     /** The integer the decimal text spells, with an optional `-` or `+`, or `None`. */
     fn parse(text: String): Option<BigInt> {
-        var body = text;
-        var negative = false;
+        var mut body = text;
+        var mut negative = false;
         if (body.starts_with("-")) {
             negative = true;
             body = body[1:body.len()];
@@ -55,10 +55,10 @@ impl BigInt {
         for (c in body.chars()) {
             if (c < '0' || c > '9') { return Option.None; }
         }
-        var digits: List<Int> = [];
-        var end = body.len();
+        var mut digits: List<Int> = [];
+        var mut end = body.len();
         while (end > 0) {
-            var start = end - 7;
+            var mut start = end - 7;
             if (start < 0) { start = 0; }
             match body[start:end].to_int() {
                 Option.Some(d) => { digits.push(d); }
@@ -75,8 +75,8 @@ impl BigInt {
             return Option.None;
         }
         // Built negative, for the same reason `of` divides while negative.
-        var total = 0;
-        var i = self.digits.len() - 1;
+        var mut total = 0;
+        var mut i = self.digits.len() - 1;
         while (i >= 0) {
             total = total * __base() - self.digits[i];
             i -= 1;
@@ -90,8 +90,8 @@ impl BigInt {
 
     /** The value as a `Float`: exact up to 2^53, rounded beyond, and infinite past the largest. */
     fn to_float(self): Float {
-        var total = 0.0;
-        var i = self.digits.len() - 1;
+        var mut total = 0.0;
+        var mut i = self.digits.len() - 1;
         while (i >= 0) {
             total = total * __base().to_float() + self.digits[i].to_float();
             i -= 1;
@@ -103,17 +103,17 @@ impl BigInt {
 
 impl Add<BigInt> for BigInt {
     type Output = BigInt;
-    fn add(self, rhs: BigInt): BigInt { return __add(self, rhs); }
+    fn add(self, rhs: BigInt): mut BigInt { return __add(self, rhs); }
 }
 
 impl Add<Int> for BigInt {
     type Output = BigInt;
-    fn add(self, rhs: Int): BigInt { return __add(self, BigInt.of(rhs)); }
+    fn add(self, rhs: Int): mut BigInt { return __add(self, BigInt.of(rhs)); }
 }
 
 impl Sub<BigInt> for BigInt {
     type Output = BigInt;
-    fn sub(self, rhs: BigInt): BigInt { return __add(self, __negated(rhs)); }
+    fn sub(self, rhs: BigInt): mut BigInt { return __add(self, __negated(rhs)); }
 }
 
 impl Sub<Int> for BigInt {
@@ -123,12 +123,12 @@ impl Sub<Int> for BigInt {
 
 impl Mul<BigInt> for BigInt {
     type Output = BigInt;
-    fn mul(self, rhs: BigInt): BigInt { return __multiply(self, rhs); }
+    fn mul(self, rhs: BigInt): mut BigInt { return __multiply(self, rhs); }
 }
 
 impl Mul<Int> for BigInt {
     type Output = BigInt;
-    fn mul(self, rhs: Int): BigInt { return __multiply(self, BigInt.of(rhs)); }
+    fn mul(self, rhs: Int): mut BigInt { return __multiply(self, BigInt.of(rhs)); }
 }
 
 impl Div<BigInt> for BigInt {
@@ -143,7 +143,7 @@ impl Div<Int> for BigInt {
 
 impl Rem<BigInt> for BigInt {
     type Output = BigInt;
-    fn rem(self, rhs: BigInt): BigInt { return __divide(self, rhs).1; }
+    fn rem(self, rhs: BigInt): mut BigInt { return __divide(self, rhs).1; }
 }
 
 impl Rem<Int> for BigInt {
@@ -153,7 +153,7 @@ impl Rem<Int> for BigInt {
 
 impl Neg for BigInt {
     type Output = BigInt;
-    fn neg(self): BigInt { return __negated(self); }
+    fn neg(self): mut BigInt { return __negated(self); }
 }
 
 impl Eq for BigInt {
@@ -172,17 +172,17 @@ impl PartialOrd for BigInt {
 impl Display for BigInt {
     fn fmt(self): String {
         if (self.is_zero()) { return "0"; }
-        var parts: List<String> = [];
-        var i = self.digits.len() - 1;
+        var mut parts: List<String> = [];
+        var mut i = self.digits.len() - 1;
         parts.push(str(self.digits[i]));
         i -= 1;
         while (i >= 0) {
-            var chunk = str(self.digits[i]);
+            var mut chunk = str(self.digits[i]);
             while (chunk.len() < 7) { chunk = "0" + chunk; }
             parts.push(chunk);
             i -= 1;
         }
-        var sign = "";
+        var mut sign = "";
         if (self.negative) { sign = "-"; }
         return sign + join(parts, "");
     }
@@ -198,15 +198,15 @@ fn __largest(): BigInt { return BigInt.of(4611686018427387903); }
 fn __smallest(): BigInt { return BigInt.of(-4611686018427387903 - 1); }
 
 // The value with the zeros at the top dropped, and no sign on zero.
-fn __made(negative: Bool, digits: List<Int>): BigInt {
-    var top = digits.len();
+fn __made(negative: Bool, digits: List<Int>): mut BigInt {
+    var mut top = digits.len();
     while (top > 0 && digits[top - 1] == 0) { top -= 1; }
-    var kept: List<Int> = [];
-    for (var i = 0; i < top; i += 1) { kept.push(digits[i]); }
+    var mut kept: List<Int> = [];
+    for (var mut i = 0; i < top; i += 1) { kept.push(digits[i]); }
     return BigInt { negative: negative && top > 0, digits: kept };
 }
 
-fn __negated(n: BigInt): BigInt { return __made(!n.negative, n.digits); }
+fn __negated(n: BigInt): mut BigInt { return __made(!n.negative, n.digits); }
 
 fn __equal(a: BigInt, b: BigInt): Bool {
     return a.negative == b.negative && __compare_magnitude(a.digits, b.digits) == 0;
@@ -227,7 +227,7 @@ fn __compare_magnitude(a: List<Int>, b: List<Int>): Int {
         if (a.len() < b.len()) { return -1; }
         return 1;
     }
-    var i = a.len() - 1;
+    var mut i = a.len() - 1;
     while (i >= 0) {
         if (a[i] != b[i]) {
             if (a[i] < b[i]) { return -1; }
@@ -238,7 +238,7 @@ fn __compare_magnitude(a: List<Int>, b: List<Int>): Int {
     return 0;
 }
 
-fn __add(a: BigInt, b: BigInt): BigInt {
+fn __add(a: BigInt, b: BigInt): mut BigInt {
     if (a.negative == b.negative) { return __made(a.negative, __add_magnitude(a.digits, b.digits)); }
     // Opposite signs: the larger magnitude keeps its sign.
     var c = __compare_magnitude(a.digits, b.digits);
@@ -248,11 +248,11 @@ fn __add(a: BigInt, b: BigInt): BigInt {
 }
 
 fn __add_magnitude(a: List<Int>, b: List<Int>): List<Int> {
-    var out: List<Int> = [];
-    var carry = 0;
-    var i = 0;
+    var mut out: List<Int> = [];
+    var mut carry = 0;
+    var mut i = 0;
     while (i < a.len() || i < b.len() || carry > 0) {
-        var sum = carry;
+        var mut sum = carry;
         if (i < a.len()) { sum += a[i]; }
         if (i < b.len()) { sum += b[i]; }
         out.push(sum % __base());
@@ -264,10 +264,10 @@ fn __add_magnitude(a: List<Int>, b: List<Int>): List<Int> {
 
 // `a` is at least `b`.
 fn __sub_magnitude(a: List<Int>, b: List<Int>): List<Int> {
-    var out: List<Int> = [];
-    var borrow = 0;
-    for (var i = 0; i < a.len(); i += 1) {
-        var d = a[i] - borrow;
+    var mut out: List<Int> = [];
+    var mut borrow = 0;
+    for (var mut i = 0; i < a.len(); i += 1) {
+        var mut d = a[i] - borrow;
         if (i < b.len()) { d -= b[i]; }
         if (d < 0) {
             d += __base();
@@ -280,30 +280,30 @@ fn __sub_magnitude(a: List<Int>, b: List<Int>): List<Int> {
     return out;
 }
 
-fn __multiply(a: BigInt, b: BigInt): BigInt {
+fn __multiply(a: BigInt, b: BigInt): mut BigInt {
     if (a.is_zero() || b.is_zero()) { return BigInt.of(0); }
-    var out = Array(a.digits.len() + b.digits.len() + 1, 0);
-    for (var i = 0; i < a.digits.len(); i += 1) {
-        var carry = 0;
-        var j = 0;
+    var mut out = Array(a.digits.len() + b.digits.len() + 1, 0);
+    for (var mut i = 0; i < a.digits.len(); i += 1) {
+        var mut carry = 0;
+        var mut j = 0;
         // A digit times a digit is under 10^14, so the running sum stays far
         // below an int's 63 bits.
         while (j < b.digits.len() || carry > 0) {
-            var sum = out[i + j] + carry;
+            var mut sum = out[i + j] + carry;
             if (j < b.digits.len()) { sum += a.digits[i] * b.digits[j]; }
             out[i + j] = sum % __base();
             carry = sum / __base();
             j += 1;
         }
     }
-    var digits: List<Int> = [];
+    var mut digits: List<Int> = [];
     for (d in out) { digits.push(d); }
     return __made(a.negative != b.negative, digits);
 }
 
 fn __times_small(digits: List<Int>, factor: Int): List<Int> {
-    var out: List<Int> = [];
-    var carry = 0;
+    var mut out: List<Int> = [];
+    var mut carry = 0;
     for (d in digits) {
         var product = d * factor + carry;
         out.push(product % __base());
@@ -319,19 +319,19 @@ fn __times_small(digits: List<Int>, factor: Int): List<Int> {
 // Schoolbook long division, one base digit of the quotient at a time, each
 // found by binary search: the divisor times a candidate is compared with what
 // is left. Truncates toward zero; the remainder has the dividend's sign.
-fn __divide(a: BigInt, b: BigInt): (BigInt, BigInt) {
+fn __divide(a: BigInt, b: BigInt): mut (BigInt, BigInt) {
     if (b.is_zero()) { panic("Division by zero."); }
     if (__compare_magnitude(a.digits, b.digits) < 0) { return (BigInt.of(0), a); }
-    var quotient = Array(a.digits.len(), 0);
-    var remainder: List<Int> = [];
-    var i = a.digits.len() - 1;
+    var mut quotient = Array(a.digits.len(), 0);
+    var mut remainder: List<Int> = [];
+    var mut i = a.digits.len() - 1;
     while (i >= 0) {
         // remainder = remainder * base + a.digits[i]
-        var shifted: List<Int> = [a.digits[i]];
+        var mut shifted: List<Int> = [a.digits[i]];
         for (d in remainder) { shifted.push(d); }
         remainder = __made(false, shifted).digits;
-        var low = 0;
-        var high = __base() - 1;
+        var mut low = 0;
+        var mut high = __base() - 1;
         while (low < high) {
             var middle = (low + high + 1) / 2;
             if (__compare_magnitude(__times_small(b.digits, middle), remainder) <= 0) { low = middle; } else { high = middle - 1; }
@@ -340,7 +340,7 @@ fn __divide(a: BigInt, b: BigInt): (BigInt, BigInt) {
         if (low > 0) { remainder = __made(false, __sub_magnitude(remainder, __times_small(b.digits, low))).digits; }
         i -= 1;
     }
-    var q: List<Int> = [];
+    var mut q: List<Int> = [];
     for (d in quotient) { q.push(d); }
     return (__made(a.negative != b.negative, q), __made(a.negative, remainder));
 }

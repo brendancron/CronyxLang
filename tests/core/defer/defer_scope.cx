@@ -13,14 +13,14 @@ scoped();
 // The statement is run when the block is left, so it sees what the variable
 // holds then — not what it held where the `defer` was written.
 fn later() {
-    var n = 1;
+    var mut n = 1;
     defer print("saw" + " " + str(n));
     n = 2;
 }
 later();
 
 fn each_iteration() {
-    var i = 0;
+    var mut i = 0;
     while (i < 2) {
         defer print("end of" + " " + str(i));
         i = i + 1;

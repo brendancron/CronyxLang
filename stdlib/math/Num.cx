@@ -69,12 +69,12 @@ impl Ord for BigInt {
     fn cmp(self, rhs: BigInt): Ordering { return __ordering(self < rhs, self > rhs); }
 }
 
-impl Zero for Int { fn zero(): Int { return 0; } }
-impl One for Int { fn one(): Int { return 1; } }
+impl Zero for Int { fn zero(): mut Int { return 0; } }
+impl One for Int { fn one(): mut Int { return 1; } }
 impl Num for Int {}
 
 impl Signed for Int {
-    fn abs(self): Int {
+    fn abs(self): mut Int {
         if (self < 0) { return -self; }
         return self;
     }
@@ -88,11 +88,11 @@ impl Signed for Int {
 
 impl Pow<Int> for Int {
     /** Panics if `exponent` is negative: no `Int` is the answer. */
-    fn pow(self, exponent: Int): Int {
+    fn pow(self, exponent: Int): mut Int {
         if (exponent < 0) { panic("pow takes an exponent of 0 or more, not " + str(exponent) + "."); }
-        var result = 1;
-        var square = self;
-        var e = exponent;
+        var mut result = 1;
+        var mut square = self;
+        var mut e = exponent;
         while (e > 0) {
             if (e % 2 == 1) { result = result * square; }
             e = e / 2;
@@ -102,12 +102,12 @@ impl Pow<Int> for Int {
     }
 }
 
-impl Zero for Float { fn zero(): Float { return 0.0; } }
-impl One for Float { fn one(): Float { return 1.0; } }
+impl Zero for Float { fn zero(): mut Float { return 0.0; } }
+impl One for Float { fn one(): mut Float { return 1.0; } }
 impl Num for Float {}
 
 impl Signed for Float {
-    fn abs(self): Float { return __float_copysign(self, 1.0); }
+    fn abs(self): mut Float { return __float_copysign(self, 1.0); }
 
     /** A zero is itself, so `-0.0` keeps its sign, and NaN is NaN. */
     fn sign(self): Float {
@@ -120,12 +120,12 @@ impl Pow<Float> for Float {
     fn pow(self, exponent: Float): Float { return __float_pow(self, exponent); }
 }
 
-impl Zero for BigInt { fn zero(): BigInt { return BigInt.of(0); } }
-impl One for BigInt { fn one(): BigInt { return BigInt.of(1); } }
+impl Zero for BigInt { fn zero(): mut BigInt { return BigInt.of(0); } }
+impl One for BigInt { fn one(): mut BigInt { return BigInt.of(1); } }
 impl Num for BigInt {}
 
 impl Signed for BigInt {
-    fn abs(self): BigInt {
+    fn abs(mut self): mut BigInt {
         if (self < BigInt.of(0)) { return -self; }
         return self;
     }
@@ -139,11 +139,11 @@ impl Signed for BigInt {
 
 impl Pow<Int> for BigInt {
     /** Panics if `exponent` is negative. */
-    fn pow(self, exponent: Int): BigInt {
+    fn pow(mut self, exponent: Int): mut BigInt {
         if (exponent < 0) { panic("pow takes an exponent of 0 or more, not " + str(exponent) + "."); }
-        var result = BigInt.of(1);
-        var square = self;
-        var e = exponent;
+        var mut result = BigInt.of(1);
+        var mut square = self;
+        var mut e = exponent;
         while (e > 0) {
             if (e % 2 == 1) { result = result * square; }
             e = e / 2;

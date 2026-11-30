@@ -1,4 +1,4 @@
-var count = 0;
+var mut count = 0;
 var bump = () => { count = count + 1; };
 bump();
 bump();

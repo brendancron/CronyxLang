@@ -9,7 +9,7 @@ type Pixel {
     y: Int
 }
 
-var p = Point { x: 1, y: 2 };
+var mut p = Point { x: 1, y: 2 };
 print(str(p.x) + " " + str(p.y) + " " + str(typeof(p).name));
 p.x = 9;
 print(p.x);

@@ -1,7 +1,7 @@
 import { Async, block_on, all, pause } from "std/async/Task";
 
 fn count(name: String): Int {
-    for (var i = 0; i < 2; i += 1) { print(name + " " + str(i)); pause(); }
+    for (var mut i = 0; i < 2; i += 1) { print(name + " " + str(i)); pause(); }
     return name.len();
 }
 

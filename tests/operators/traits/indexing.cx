@@ -3,19 +3,18 @@ type Ring { items: Array<Int>, head: Int }
 impl Index<Int> for Ring {
     type Output = Int;
 
-    fn get(self, at: Int): Int {
-        return self.items[(self.head + at) % self.items.len()];
+    fn get(&self, at: Int): &Int {
+        return &self.items[(self.head + at) % self.items.len()];
     }
 }
 
-impl IndexSet<Int> for Ring {
-    fn set(self, at: Int, v: Int): Int {
-        self.items[(self.head + at) % self.items.len()] = v;
-        return v;
+impl IndexMut<Int> for Ring {
+    fn get_mut(&mut self, at: Int): &mut Int {
+        return &mut self.items[(self.head + at) % self.items.len()];
     }
 }
 
-var r = Ring { items: [10, 20, 30], head: 1 };
+var mut r = Ring { items: [10, 20, 30], head: 1 };
 
 print(r[0]);
 print(r[2]);

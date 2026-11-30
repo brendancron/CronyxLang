@@ -23,29 +23,29 @@ type RegexAst {
     root: Int
 }
 
-fn make(): RegexAst {
+fn make(): mut RegexAst {
     var nodes: List<RegexNode> = [];
     return RegexAst { nodes: nodes, root: 0 };
 }
 
-fn push(ast: RegexAst, node: RegexNode): Int {
+fn push(ast: mut RegexAst, node: RegexNode): Int {
     var id = ast.nodes.len();
     ast.nodes.push(node);
     return id;
 }
 
-fn literal(ast: RegexAst, cp: Int): Int { return push(ast, RegexNode.Literal(cp)); }
-fn concat(ast: RegexAst, left: Int, right: Int): Int {
+fn literal(ast: mut RegexAst, cp: Int): Int { return push(ast, RegexNode.Literal(cp)); }
+fn concat(ast: mut RegexAst, left: Int, right: Int): Int {
     return push(ast, RegexNode.Concat(left, right));
 }
-fn alt(ast: RegexAst, left: Int, right: Int): Int {
+fn alt(ast: mut RegexAst, left: Int, right: Int): Int {
     return push(ast, RegexNode.Alt(left, right));
 }
-fn star(ast: RegexAst, child: Int): Int { return push(ast, RegexNode.Star(child)); }
-fn plus(ast: RegexAst, child: Int): Int { return push(ast, RegexNode.Plus(child)); }
-fn quest(ast: RegexAst, child: Int): Int { return push(ast, RegexNode.Quest(child)); }
-fn dot(ast: RegexAst): Int { return push(ast, RegexNode.Dot); }
-fn class(ast: RegexAst, chars: List<Int>, negated: Bool): Int {
+fn star(ast: mut RegexAst, child: Int): Int { return push(ast, RegexNode.Star(child)); }
+fn plus(ast: mut RegexAst, child: Int): Int { return push(ast, RegexNode.Plus(child)); }
+fn quest(ast: mut RegexAst, child: Int): Int { return push(ast, RegexNode.Quest(child)); }
+fn dot(ast: mut RegexAst): Int { return push(ast, RegexNode.Dot); }
+fn class(ast: mut RegexAst, chars: List<Int>, negated: Bool): Int {
     return push(ast, RegexNode.Class(chars, negated));
 }
-fn empty(ast: RegexAst): Int { return push(ast, RegexNode.Empty); }
+fn empty(ast: mut RegexAst): Int { return push(ast, RegexNode.Empty); }

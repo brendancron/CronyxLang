@@ -2,22 +2,22 @@ flat type Inner { v: Int }
 flat type Outer { inner: Inner }
 
 var o = Outer { inner: Inner { v: 1 } };
-var p = o;
+var mut p = o;
 p.inner.v = 2;
 print(o.inner.v);
 print(p.inner.v);
 
 type Shared { inner: Inner }
-var s = Shared { inner: Inner { v: 1 } };
-var t = s;
+var mut s = Shared { inner: Inner { v: 1 } };
+var mut t = s;
 t.inner.v = 2;
 print(s.inner.v);
 
 type Account { balance: Int }
 flat type Slot { id: Int, acct: Account }
 
-var a = Slot { id: 1, acct: Account { balance: 10 } };
-var b = a;
+var mut a = Slot { id: 1, acct: Account { balance: 10 } };
+var mut b = a;
 b.id = 2;
 b.acct.balance = 99;
 print(a.id);

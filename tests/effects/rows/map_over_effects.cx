@@ -7,7 +7,7 @@ trait Ask {
 }
 
 fn map<T, U, E>(items: List<T>, f: (T) -> <E> U): <E> List<U> {
-    var out: List<U> = [];
+    var mut out: List<U> = [];
     for (item in items) { out.push(f(item)); }
     return out;
 }

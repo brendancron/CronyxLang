@@ -1,6 +1,6 @@
 trait Ask { @ctl fn ask(): Int; }
 
-var cleaned = false;
+var mut cleaned = false;
 
 var asked = () => {
     defer { cleaned = true; }

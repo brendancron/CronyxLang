@@ -1,0 +1,8 @@
+flat type Pair { a: Int, b: Int }
+flat type Slot { Full(Pair), Empty }
+
+var s = Slot.Full(Pair { a: 1, b: 2 });
+match &s {
+    Slot.Full(p) => { p.a = 9; }
+    Slot.Empty => {}
+}

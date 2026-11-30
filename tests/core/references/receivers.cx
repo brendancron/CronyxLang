@@ -1,0 +1,38 @@
+flat type Counter { n: Int }
+
+impl Counter {
+    fn get(&self): Int { return self.n; }
+    fn bump(&mut self) { self.n = self.n + 1; }
+    fn add(&mut self, k: Int) { self.n += k; }
+    fn bumped(&mut self): Int { self.n = self.n + 1; return self.n; }
+    fn grown(mut self): Counter { self.n = self.n * 10; return self; }
+}
+
+type Tally { n: Int }
+
+impl Tally {
+    fn bump(mut self) { self.n = self.n + 1; }
+    fn bump_ref(&mut self) { self.n = self.n + 1; }
+}
+
+var mut c = Counter { n: 0 };
+c.bump();
+c.add(5);
+print(c.get());
+print(c.bumped());
+print(c.get());
+var g = c.grown();
+print(str(g.n) + " " + str(c.n));
+
+var r = &mut c;
+r.bump();
+print(c.n);
+
+var mut cs: List<Counter> = [Counter { n: 0 }];
+cs[0].bump();
+print(cs[0].get());
+
+var mut t = Tally { n: 0 };
+t.bump();
+t.bump_ref();
+print(t.n);

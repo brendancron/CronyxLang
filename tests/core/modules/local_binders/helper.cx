@@ -3,7 +3,7 @@ type Box { Hold(Int) }
 fn item(): Int { return 99; }
 
 fn use_loop(): Int {
-    var sum = 0;
+    var mut sum = 0;
     for (item in [1, 2, 3]) { sum = sum + item; }
     return sum;
 }

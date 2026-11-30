@@ -1,0 +1,4 @@
+flat type Counter { n: Int }
+
+var c = Counter { n: 0 };
+var r = &mut c;

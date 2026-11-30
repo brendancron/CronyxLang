@@ -18,10 +18,10 @@ print(pair.left + pair.right);
 var items = [at("one", 1), at("two", 2), match Coin.Heads { Coin.Heads => at("match", 3), _ => 0 }];
 print(items[0] + items[1] + items[2]);
 
-var xs = [0, 0];
+var mut xs = [0, 0];
 xs[at("index", 1)] = match Coin.Heads { Coin.Heads => at("match", 9), _ => 0 };
 print(xs[1]);
 
-var total = 5;
+var mut total = 5;
 total += match Coin.Heads { Coin.Heads => at("match", 1), _ => 0 };
 print(total);

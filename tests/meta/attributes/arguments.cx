@@ -14,10 +14,10 @@ fn derive(shape: TypeShape) for Describe {
     match shape {
         TypeShape.Product(t, _, fields) => {
             var tname = str(t);
-            var text = code(tname);
+            var mut text = code(tname);
             for (f in fields) {
                 for (a in f.attrs) {
-                    var written = str(a.name);
+                    var mut written = str(a.name);
                     for (arg in a.args) {
                         match arg {
                             AttrArg.Str(v) => { written = written + "=" + v; }

@@ -23,18 +23,18 @@ fn found(node: Int, pos: Int): ParseResult {
 }
 
 fn parse(pattern: String): RegexAst {
-    var cps: List<Int> = [];
+    var mut cps: List<Int> = [];
     for (c in pattern.chars()) { cps.push(ord(c)); }
-    var ast = make();
+    var mut ast = make();
     var parsed = parse_expr(ast, cps, 0);
     ast.root = parsed.node;
     return ast;
 }
 
-fn parse_expr(ast: RegexAst, cps: List<Int>, pos: Int): ParseResult {
+fn parse_expr(ast: mut RegexAst, cps: List<Int>, pos: Int): ParseResult {
     var left = parse_term(ast, cps, pos);
-    var cur = left.pos;
-    var node = left.node;
+    var mut cur = left.pos;
+    var mut node = left.node;
 
     while (cur < cps.len() && cps[cur] == ord('|')) {
         cur = cur + 1;
@@ -46,10 +46,10 @@ fn parse_expr(ast: RegexAst, cps: List<Int>, pos: Int): ParseResult {
     return found(node, cur);
 }
 
-fn parse_term(ast: RegexAst, cps: List<Int>, pos: Int): ParseResult {
-    var cur = pos;
-    var node = no_node();
-    var going = true;
+fn parse_term(ast: mut RegexAst, cps: List<Int>, pos: Int): ParseResult {
+    var mut cur = pos;
+    var mut node = no_node();
+    var mut going = true;
 
     while (going && cur < cps.len() && cps[cur] != ord('|') && cps[cur] != ord(')')) {
         var before = cur;
@@ -67,10 +67,10 @@ fn parse_term(ast: RegexAst, cps: List<Int>, pos: Int): ParseResult {
     return found(node, cur);
 }
 
-fn parse_factor(ast: RegexAst, cps: List<Int>, pos: Int): ParseResult {
+fn parse_factor(ast: mut RegexAst, cps: List<Int>, pos: Int): ParseResult {
     var atom = parse_atom(ast, cps, pos);
-    var cur = atom.pos;
-    var node = atom.node;
+    var mut cur = atom.pos;
+    var mut node = atom.node;
 
     if (cur < cps.len()) {
         var c = cps[cur];
@@ -82,14 +82,14 @@ fn parse_factor(ast: RegexAst, cps: List<Int>, pos: Int): ParseResult {
     return found(node, cur);
 }
 
-fn parse_atom(ast: RegexAst, cps: List<Int>, pos: Int): ParseResult {
+fn parse_atom(ast: mut RegexAst, cps: List<Int>, pos: Int): ParseResult {
     if (pos >= cps.len()) { return found(empty(ast), pos); }
 
     var c = cps[pos];
 
     if (c == ord('(')) {
         var inner = parse_expr(ast, cps, pos + 1);
-        var end = inner.pos;
+        var mut end = inner.pos;
         if (end < cps.len() && cps[end] == ord(')')) { end = end + 1; }
         return found(inner.node, end);
     }
@@ -105,7 +105,7 @@ fn parse_atom(ast: RegexAst, cps: List<Int>, pos: Int): ParseResult {
     return found(literal(ast, c), pos + 1);
 }
 
-fn parse_escape(ast: RegexAst, cps: List<Int>, pos: Int): ParseResult {
+fn parse_escape(ast: mut RegexAst, cps: List<Int>, pos: Int): ParseResult {
     if (pos >= cps.len()) { return found(literal(ast, ord('\\')), pos); }
 
     var c = cps[pos];
@@ -121,7 +121,7 @@ fn parse_escape(ast: RegexAst, cps: List<Int>, pos: Int): ParseResult {
         return found(class(ast, spaces, false), pos + 1);
     }
     if (c == ord('w')) {
-        var word = range(ord('A'), ord('Z'));
+        var mut word = range(ord('A'), ord('Z'));
         append_range(word, ord('a'), ord('z'));
         append_range(word, ord('0'), ord('9'));
         word.push(ord('_'));
@@ -131,16 +131,16 @@ fn parse_escape(ast: RegexAst, cps: List<Int>, pos: Int): ParseResult {
     return found(literal(ast, c), pos + 1);
 }
 
-fn parse_class(ast: RegexAst, cps: List<Int>, pos: Int): ParseResult {
-    var cur = pos;
-    var negated = false;
+fn parse_class(ast: mut RegexAst, cps: List<Int>, pos: Int): ParseResult {
+    var mut cur = pos;
+    var mut negated = false;
 
     if (cur < cps.len() && cps[cur] == ord('^')) {
         negated = true;
         cur = cur + 1;
     }
 
-    var chars: List<Int> = [];
+    var mut chars: List<Int> = [];
     while (cur < cps.len() && cps[cur] != ord(']')) {
         var c = cps[cur];
         if (c == ord('\\') && cur + 1 < cps.len()) {
@@ -159,14 +159,14 @@ fn parse_class(ast: RegexAst, cps: List<Int>, pos: Int): ParseResult {
     return found(class(ast, chars, negated), cur);
 }
 
-fn range(lo: Int, hi: Int): List<Int> {
-    var out: List<Int> = [];
+fn range(lo: Int, hi: Int): mut List<Int> {
+    var mut out: List<Int> = [];
     append_range(out, lo, hi);
     return out;
 }
 
-fn append_range(out: List<Int>, lo: Int, hi: Int) {
-    var at = lo;
+fn append_range(out: mut List<Int>, lo: Int, hi: Int) {
+    var mut at = lo;
     while (at <= hi) {
         out.push(at);
         at = at + 1;

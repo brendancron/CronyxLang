@@ -1,0 +1,28 @@
+flat type Counter { n: Int }
+flat type Slot { id: Int, count: Counter }
+
+var mut c = Counter { n: 0 };
+var r = &mut c;
+r.n = 1;
+print(c.n);
+
+var mut s = Slot { id: 1, count: Counter { n: 0 } };
+var inner = &mut s.count;
+inner.n = 5;
+print(s.count.n);
+var id = &mut s.id;
+id.* = 2;
+print(s.id);
+
+var mut arr: Array<Int> = [1, 2, 3];
+var at = &mut arr[1];
+at.* = 20;
+print(arr);
+
+var mut xs: List<Counter> = [Counter { n: 0 }, Counter { n: 0 }];
+var second = &mut xs[1];
+second.n = 9;
+print(xs[1].n);
+
+var made = &Counter { n: 7 };
+print(made.n);

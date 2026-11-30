@@ -14,7 +14,7 @@ meta {
         Module.File(name, declarations) => {
             print("module " + str(name));
             for (d in declarations) {
-                var attrs = "";
+                var mut attrs = "";
                 for (a in d.attrs) { attrs = attrs + " @" + str(a.name); }
                 print("  " + kind(d.kind) + " " + str(d.name) + attrs + " -- " + d.doc.replace("\n", " / "));
             }

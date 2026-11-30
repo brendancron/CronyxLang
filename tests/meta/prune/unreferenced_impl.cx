@@ -7,8 +7,8 @@ type Circle { r: Int }
 
 impl Area for Square {
     fn area(self): Int {
-        var total = 0;
-        var i = 0;
+        var mut total = 0;
+        var mut i = 0;
         while (i < self.side) { total = total + self.side; i = i + 1; }
         return total;
     }

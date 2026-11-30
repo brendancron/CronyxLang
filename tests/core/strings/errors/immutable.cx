@@ -1,2 +1,2 @@
-var s = "abc";
+var mut s = "abc";
 s[0] = 96;

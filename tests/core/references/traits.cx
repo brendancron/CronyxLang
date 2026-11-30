@@ -1,0 +1,38 @@
+trait Bump {
+    fn bump(&mut self): Unit;
+    fn level(&self): Int;
+}
+
+flat type Counter { n: Int }
+type Gauge { n: Int }
+
+impl Bump for Counter {
+    fn bump(&mut self): Unit { self.n += 1; }
+    fn level(&self): Int { return self.n; }
+}
+
+impl Bump for Gauge {
+    fn bump(&mut self): Unit { self.n += 10; }
+    fn level(&self): Int { return self.n; }
+}
+
+fn twice<T: Bump>(x: &mut T) {
+    x.bump();
+    x.bump();
+}
+
+fn bumped<T: Bump>(x: T): Int {
+    var mut y = x;
+    y.bump();
+    return y.level();
+}
+
+var mut c = Counter { n: 0 };
+twice(&mut c);
+print(c.level());
+print(bumped(c));
+print(c.level());
+
+var g: Bump = Gauge { n: 1 };
+g.bump();
+print(g.level());

@@ -1,4 +1,4 @@
-var ages: Map<String, Int> = [("alice", 30), ("bob", 25)];
+var mut ages: Map<String, Int> = [("alice", 30), ("bob", 25)];
 
 ages.insert("carol", 41);
 

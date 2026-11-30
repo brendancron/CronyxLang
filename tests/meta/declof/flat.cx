@@ -22,6 +22,6 @@ meta {
 }
 
 var a = Made { n: 1 };
-var b = a;
+var mut b = a;
 b.n = 2;
 print(a.n);

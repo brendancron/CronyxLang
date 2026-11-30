@@ -3,7 +3,7 @@ type Node { v: Int, next: Array<Node> }
 fn describe(shape: TypeShape): String {
     match shape {
         TypeShape.Product(name, _, fields) => {
-            var out = "product:";
+            var mut out = "product:";
             for (field in fields) { out = out + " " + str(field.name); }
             return out;
         }

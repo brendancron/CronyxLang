@@ -125,7 +125,7 @@ fn scope<R, X, E>(body: ((() -> <Async, Throw<X>, E> Unit) -> Unit) -> <Async, T
  * the failure is thrown from here. A second failure is dropped with its task.
  */
 fn all<T, X, E>(tasks: List<() -> <Async, Throw<X>, E> T>): <Async, Throw<X>, E> List<T> {
-    var slots: List<Option<T>> = [];
+    var mut slots: List<Option<T>> = [];
     __scope((start, stop) => {
         for (task in tasks) {
             var at = slots.len();
@@ -133,7 +133,7 @@ fn all<T, X, E>(tasks: List<() -> <Async, Throw<X>, E> T>): <Async, Throw<X>, E>
             start(() => { slots[at] = Option.Some(task()); });
         }
     });
-    var results: List<T> = [];
+    var mut results: List<T> = [];
     for (slot in slots) {
         match slot {
             Option.Some(value) => { results.push(value); }
@@ -223,7 +223,7 @@ type __Scope<E> {
 // failure does but throws nothing.
 fn __scope<X, E>(body: ((() -> <Async, Throw<X>, E> Unit) -> Unit, () -> Unit) -> <Async, Throw<X>, E> Unit)
     : <Async, Throw<X>, E> Unit {
-    var s: __Scope<E> = __Scope {
+    var mut s: __Scope<E> = __Scope {
         ready: [],
         parked: [],
         remaining: 0,
@@ -234,8 +234,8 @@ fn __scope<X, E>(body: ((() -> <Async, Throw<X>, E> Unit) -> Unit, () -> Unit) -
         outer: Option.None,
         reactor: reactor()
     };
-    var pending: List<() -> <Async, Throw<X>, E> Unit> = [];
-    var failure: List<X> = [];
+    var mut pending: List<() -> <Async, Throw<X>, E> Unit> = [];
+    var mut failure: List<X> = [];
     var stop = () => { s.cancelled = true; };
     var start = (task: () -> <Async, Throw<X>, E> Unit) => {
         if (s.over) { panic("a task was started in a scope that had finished"); }
@@ -297,12 +297,12 @@ fn __scope<X, E>(body: ((() -> <Async, Throw<X>, E> Unit) -> Unit, () -> Unit) -
 // Every parked task, the latest started first, and nothing left queued: a task
 // woken but not yet run is still parked, and is unwound like the rest. A scope
 // among them is woken instead, to stop its own.
-fn __unwind<E>(s: __Scope<E>): <E> Unit {
+fn __unwind<E>(s: mut __Scope<E>): <E> Unit {
     s.unwound = true;
     s.ready = [];
-    var i = s.parked.len() - 1;
+    var mut i = s.parked.len() - 1;
     while (i >= 0) {
-        var p = s.parked[i];
+        var mut p = s.parked[i];
         match p.hook {
             Option.Some(hook) => {
                 p.hook = Option.None;
@@ -324,7 +324,7 @@ fn __unwind<E>(s: __Scope<E>): <E> Unit {
 }
 
 fn __running<E>(parked: List<__Parked<E>>): List<__Parked<E>> {
-    var kept: List<__Parked<E>> = [];
+    var mut kept: List<__Parked<E>> = [];
     for (p in parked) {
         if (!p.finished) { kept.push(p); }
     }
@@ -333,11 +333,11 @@ fn __running<E>(parked: List<__Parked<E>>): List<__Parked<E>> {
 
 // Runs the task until it first waits or finishes. Its wake-up queues the rest
 // in the scope, and wakes the scope if it is waiting on the one around it.
-fn __launch<X, E>(s: __Scope<E>, failure: List<X>, task: () -> <Async, Throw<X>, E> Unit): <E> Unit {
+fn __launch<X, E>(s: mut __Scope<E>, failure: mut List<X>, task: () -> <Async, Throw<X>, E> Unit): <E> Unit {
     // A scope that runs for as long as a server does would otherwise keep a
     // record of every task it ever ran.
     if (s.parked.len() >= 64 && s.parked.len() >= 2 * s.remaining) { s.parked = __running(s.parked); }
-    var here: __Parked<E> = __Parked { stop: Option.None, hook: Option.None, unwinding: false, finished: false };
+    var mut here: __Parked<E> = __Parked { stop: Option.None, hook: Option.None, unwinding: false, finished: false };
     s.parked.push(here);
     run<Unit> {
         defer {
@@ -365,8 +365,8 @@ fn __launch<X, E>(s: __Scope<E>, failure: List<X>, task: () -> <Async, Throw<X>,
             } else {
                 // Per wait, so a wake-up left behind by a wait the task was
                 // unwound from finds it gone.
-                var live = true;
-                var fired = false;
+                var mut live = true;
+                var mut fired = false;
                 here.stop = Option.Some(() => {
                     live = false;
                     here.unwinding = true;
@@ -428,18 +428,18 @@ type __Watch {
  * none is left to wake one.
  */
 fn block_on<T, E>(main: () -> <Async, E> T): <Time, E> T {
-    var result: Option<T> = Option.None;
-    var ready: List<() -> <E> Unit> = [];
-    var timers: List<__Timer> = [];
-    var watches: List<__Watch> = [];
+    var mut result: Option<T> = Option.None;
+    var mut ready: List<() -> <E> Unit> = [];
+    var mut timers: List<__Timer> = [];
+    var mut watches: List<__Watch> = [];
     var reactor = Reactor {
         after: (delay: Duration, wake: () -> Unit) => {
-            var timer = __Timer { delay: delay, due: Option.None, wake: wake, cancelled: false };
+            var mut timer = __Timer { delay: delay, due: Option.None, wake: wake, cancelled: false };
             timers.push(timer);
             return () => { timer.cancelled = true; };
         },
         when_ready: (socket: Int, writing: Bool, wake: () -> Unit) => {
-            var watch = __Watch { socket: socket, writing: writing, wake: wake, cancelled: false };
+            var mut watch = __Watch { socket: socket, writing: writing, wake: wake, cancelled: false };
             watches.push(watch);
             return () => { watch.cancelled = true; };
         },
@@ -450,7 +450,7 @@ fn block_on<T, E>(main: () -> <Async, E> T): <Time, E> T {
     } handle<Async> {
         fn park(register, resume) {
             // A second call would run the rest of the task twice, and finish it twice.
-            var fired = false;
+            var mut fired = false;
             register(() => {
                 if (fired) { panic("a suspended task was woken twice"); }
                 fired = true;
@@ -463,7 +463,7 @@ fn block_on<T, E>(main: () -> <Async, E> T): <Time, E> T {
     // continuation and with it every local of the function that suspended.
     // The placeholder is made out here: a closure made in the loop would
     // capture `next`.
-    var at = 0;
+    var mut at = 0;
     var idle: () -> <E> Unit = () => {};
     var waiting = true;
     while (waiting) {

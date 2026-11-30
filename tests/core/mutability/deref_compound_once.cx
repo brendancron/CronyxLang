@@ -1,0 +1,12 @@
+var mut n = 1;
+var mut calls = 0;
+
+fn next(r: &mut Int, calls: &mut Int): &mut Int {
+    calls.* += 1;
+    return r;
+}
+
+next(&mut n, &mut calls).* += 5;
+next(&mut n, &mut calls).*++;
+print(n);
+print(calls);

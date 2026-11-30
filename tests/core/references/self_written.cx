@@ -1,0 +1,9 @@
+flat type Counter { n: Int }
+
+impl Counter {
+    fn bump(self: &mut Self) { self.n = self.n + 1; }
+}
+
+var mut c = Counter { n: 0 };
+c.bump();
+print(c.n);

@@ -38,7 +38,7 @@ type Range {
 // A bound counted from the end is resolved here, once, where the length is
 // known — which is why it is the entry's business and not the language's.
 fn __bound(at: Int, length: Int): Int {
-    var resolved = at;
+    var mut resolved = at;
     if (resolved < 0) { resolved = length + resolved; }
     if (resolved < 0) { resolved = 0; }
     if (resolved > length) { resolved = length; }

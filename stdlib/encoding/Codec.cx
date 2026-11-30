@@ -384,7 +384,7 @@ fn derive(shape: TypeShape) for Encode {
     match shape {
         TypeShape.Product(t, params, fields) => {
             var self_type = applied(t, params);
-            var entries: List<Expr> = [];
+            var mut entries: List<Expr> = [];
             for (f in fields) {
                 if (!skipped(f.attrs)) {
                     var field = f.name;
@@ -401,21 +401,21 @@ fn derive(shape: TypeShape) for Encode {
         }
         TypeShape.Sum(t, params, variants) => {
             var self_type = applied(t, params);
-            var arms: List<MatchArm> = [];
+            var mut arms: List<MatchArm> = [];
             for (v in variants) {
                 var label = key_of(v.name, v.attrs);
                 var bound = numbered("__p", v.arity);
-                var values: List<Expr> = [];
+                var mut values: List<Expr> = [];
                 for (b in bound) {
                     var each = Expr.of(ExprKind.Var(b));
                     values.push(code(each.encode()));
                 }
-                var bindings = Bindings.None;
-                var payload = code(Data.Null);
+                var mut bindings = Bindings.None;
+                var mut payload = code(Data.Null);
                 if (v.fields.len() > 0) {
-                    var named: List<NamedBinding> = [];
-                    var entries: List<Expr> = [];
-                    for (var i = 0; i < v.fields.len(); i += 1) {
+                    var mut named: List<NamedBinding> = [];
+                    var mut entries: List<Expr> = [];
+                    for (var mut i = 0; i < v.fields.len(); i += 1) {
                         named.push(NamedBinding { field: v.fields[i], bound: bound[i] });
                         var key = str(v.fields[i]);
                         var value = values[i];
@@ -432,7 +432,7 @@ fn derive(shape: TypeShape) for Encode {
                     var all = Expr.of(ExprKind.Collection(values));
                     payload = code(Data.Seq(all));
                 }
-                var body = code { return Data.Map([Entry { key: label, value: payload }]); };
+                var mut body = code { return Data.Map([Entry { key: label, value: payload }]); };
                 if (v.arity == 0) { body = code { return Data.Str(label); }; }
                 arms.push(MatchArm { pattern: Pattern.Variant(t, v.name, bindings), body: body });
             }
@@ -461,12 +461,12 @@ fn derive(shape: TypeShape) for Decode {
         }
         TypeShape.Sum(t, params, variants) => {
             var self_type = applied(t, params);
-            var body: List<Stmt> = code { var (__variant, __payload) = input.variant(); };
+            var mut body: List<Stmt> = code { var (__variant, __payload) = input.variant(); };
             for (v in variants) {
                 var label = key_of(v.name, v.attrs);
-                var args = Args.None;
+                var mut args = Args.None;
                 if (v.fields.len() > 0) {
-                    var inits: List<FieldInit> = [];
+                    var mut inits: List<FieldInit> = [];
                     for (name in v.fields) {
                         var key = str(name);
                         inits.push(FieldInit { name: name, value: code(__payload.field(key)) });
@@ -475,8 +475,8 @@ fn derive(shape: TypeShape) for Decode {
                 } else if (v.arity == 1) {
                     args = Args.Positional([code(__payload.decoded())]);
                 } else if (v.arity > 1) {
-                    var items: List<Expr> = [];
-                    for (var i = 0; i < v.arity; i += 1) { items.push(code(__payload.item(i))); }
+                    var mut items: List<Expr> = [];
+                    for (var mut i = 0; i < v.arity; i += 1) { items.push(code(__payload.item(i))); }
                     args = Args.Positional(items);
                 }
                 var made = Expr.of(ExprKind.NewVariant(t, v.name, args));
@@ -498,7 +498,7 @@ fn derive(shape: TypeShape) for Decode {
  * record the way `Decode` does, as `Cli` does, uses these.
  */
 fn field_decoders(fields: Array<TypeField>): List<FieldInit> {
-    var inits: List<FieldInit> = [];
+    var mut inits: List<FieldInit> = [];
     for (f in fields) {
         var key = key_of(f.name, f.attrs);
         if (skipped(f.attrs)) {

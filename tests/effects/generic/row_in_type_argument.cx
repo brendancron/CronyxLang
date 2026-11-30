@@ -11,7 +11,7 @@ fn apply<E>(actions: Array<(Int) -> <E> Unit>, n: Int): <E> Unit {
 fn task() { log("task"); }
 
 run<Unit> {
-    var actions: List<() -> <Log> Unit> = [];
+    var mut actions: List<() -> <Log> Unit> = [];
     actions.push(task);
     actions.push(task);
     each(actions);

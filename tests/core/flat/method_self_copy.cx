@@ -1,10 +1,13 @@
 flat type Counter { n: Int }
 
 impl Counter {
-    fn bump(self) { self.n = self.n + 1; }
-    fn read(self): Int { return self.n; }
+    fn bump_copy(&mut self) { self.n = self.n + 1; }
+    fn bump(&mut self) { self.n = self.n + 1; }
+    fn read(&self): Int { return self.n; }
 }
 
-var c = Counter { n: 0 };
+var mut c = Counter { n: 0 };
+c.bump_copy();
+print(c.read());
 c.bump();
 print(c.read());

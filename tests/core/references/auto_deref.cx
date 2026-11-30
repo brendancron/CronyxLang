@@ -1,0 +1,32 @@
+flat type Point { x: Int, y: Int }
+
+impl Point {
+    fn sum(self): Int { return self.x + self.y; }
+}
+
+var mut p = Point { x: 1, y: 2 };
+var r = &mut p;
+r.x = 10;
+print(r.y);
+print(r.sum());
+
+var rr = &r;
+print(rr.x);
+
+var mut xs: List<Int> = [1, 2, 3];
+var lr = &mut xs;
+lr[0] = 7;
+lr.push(4);
+print(lr[0]);
+print(xs.len());
+
+var pair = (5, 6);
+var pr = &pair;
+print(pr.1);
+
+var o: Option<Int> = Option.Some(3);
+var or = &o;
+match or {
+    Option.Some(v) => print(v),
+    Option.None => print("none"),
+}

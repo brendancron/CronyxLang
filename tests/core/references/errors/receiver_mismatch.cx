@@ -1,0 +1,6 @@
+type Ring { items: Array<Int> }
+
+impl Index<Int> for Ring {
+    type Output = Int;
+    fn get(self, at: Int): &Int { return &self.items[at]; }
+}

@@ -5,7 +5,9 @@ type emission =
 (* Declared one at a time, so a type may be readable without being writable. *)
 type indexing =
   { get : string option
-  ; set : string option
+  ; get_mut : string option
+  ; (* By value: a range finds a new value, not a place. *)
+    slice : string option
   }
 
 (* `(element) -> container`, so the element is recovered by unifying against the
@@ -63,13 +65,16 @@ let register_container t name entry = Hashtbl.replace t.containers name entry
 let entry_for t key =
   match Hashtbl.find_opt t.indexed key with
   | Some entry -> entry
-  | None -> { get = None; set = None }
+  | None -> { get = None; get_mut = None; slice = None }
 
 let register_index_get t name index fn =
   Hashtbl.replace t.indexed (name, index) { (entry_for t (name, index)) with get = Some fn }
 
-let register_index_set t name index fn =
-  Hashtbl.replace t.indexed (name, index) { (entry_for t (name, index)) with set = Some fn }
+let register_slice t name index fn =
+  Hashtbl.replace t.indexed (name, index) { (entry_for t (name, index)) with slice = Some fn }
+
+let register_index_mut t name index fn =
+  Hashtbl.replace t.indexed (name, index) { (entry_for t (name, index)) with get_mut = Some fn }
 
 let overloads t name =
   Hashtbl.fold
