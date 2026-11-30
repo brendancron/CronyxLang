@@ -1,0 +1,5 @@
+trait Speaker { fn speak(self): String; }
+flat type FlatPoint { x: Int, y: Int }
+impl Speaker for FlatPoint { fn speak(self): String { return "point"; } }
+
+var s: Speaker = FlatPoint { x: 1, y: 2 };

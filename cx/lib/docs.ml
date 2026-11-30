@@ -449,7 +449,7 @@ let rec declaration ~known ~places ~prefixes ~package ~exports (s : Ast.stmt) : 
               ]
         }
       ])
-  | `Type_decl (mangled, ps, body) ->
+  | `Type_decl (mangled, ps, body, _) ->
     located mangled (fun ~unit_ ~name ->
       let params = type_param_names ps in
       [ { name; kind = "type"; impl_for = None; impl_of = None
@@ -471,7 +471,7 @@ let rec declaration ~known ~places ~prefixes ~package ~exports (s : Ast.stmt) : 
   | `Type_members (decl, members) ->
     declaration ~known ~places ~prefixes ~package ~exports { s with Ast.it = decl.Ast.it }
     @ (match decl.Ast.it with
-       | `Type_decl (mangled, ps, _) ->
+       | `Type_decl (mangled, ps, _, _) ->
          located mangled (fun ~unit_ ~name ->
            let params = type_param_names ps in
            let methods =

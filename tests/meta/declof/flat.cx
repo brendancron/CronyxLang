@@ -1,0 +1,27 @@
+import { Decl, DeclKind } from "std/compiler/Ast";
+import { decl_source } from "std/compiler/Printer";
+
+flat type Point { x: Int, y: Int }
+type Shared { x: Int }
+
+fn is_flat(d: Decl): Bool {
+    match d.kind {
+        DeclKind.Type(t) => { return t.flat; }
+        _ => { return false; }
+    }
+}
+
+meta {
+    print(is_flat(declof(Point)));
+    print(is_flat(declof(Shared)));
+    print(decl_source(declof(Point)));
+
+    var made: Decl = code flat type Made { n: Int };
+    print(is_flat(made));
+    gen made;
+}
+
+var a = Made { n: 1 };
+var b = a;
+b.n = 2;
+print(a.n);

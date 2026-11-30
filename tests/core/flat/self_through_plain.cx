@@ -1,0 +1,14 @@
+flat type Node { value: Int, next: Option<Node> }
+
+var last = Node { value: 2, next: Option.None };
+var first = Node { value: 1, next: Option.Some(last) };
+last.value = 3;
+match first.next {
+    Option.Some(n) => print(n.value),
+    Option.None => { }
+}
+
+flat type Tree { value: Int, children: List<Tree> }
+var leaf = Tree { value: 2, children: [] };
+var root = Tree { value: 1, children: [leaf] };
+print(root.children[0].value);

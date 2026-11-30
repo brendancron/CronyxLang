@@ -1,0 +1,14 @@
+flat type FlatPoint { x: Int, y: Int }
+
+var xs: List<FlatPoint> = [FlatPoint { x: 1, y: 2 }];
+xs[0].x = 99;
+print(xs[0].x);
+
+var p = xs[0];
+p.x = 99;
+xs[0] = p;
+print(xs[0].x);
+
+var arr: Array<FlatPoint> = [FlatPoint { x: 1, y: 2 }];
+arr[0].x = 99;
+print(arr[0].x);

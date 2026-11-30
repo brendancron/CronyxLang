@@ -403,9 +403,9 @@ and stmt depth (s : Ast.stmt) : string =
   | `Gen inner -> line "gen" ^ nested depth inner
   | `Derive (traits, target) ->
     line (Printf.sprintf "derive %s for %s;" (String.concat ", " traits) target)
-  | `Type_decl (name, params, body) -> type_decl depth name params body
-  | `Type_members ({ Ast.it = `Type_decl (name, params, body); _ }, members) ->
-    type_decl ~members depth name params body
+  | `Type_decl (name, params, body, layout) -> type_decl depth name params body layout
+  | `Type_members ({ Ast.it = `Type_decl (name, params, body, layout); _ }, members) ->
+    type_decl ~members depth name params body layout
   | `Type_members (decl, members) -> stmt depth decl ^ block depth members
   | `Trait_members ({ Ast.it = `Trait_decl (name, params, sigs); _ }, metas) ->
     trait_decl ~metas depth name params sigs
@@ -550,7 +550,7 @@ and attrs ?(depth = 0) (list : Ast.attr list) =
               | args -> Printf.sprintf "(%s)" (String.concat ", " (List.map arg args))))
        list)
 
-and type_decl ?(members = []) depth name params body =
+and type_decl ?(members = []) depth name params body layout =
   let line = line depth in
   (* The parser stands each trait of `type X impl A, B` among the members as an
      impl with no methods, so they are written back into the header. *)
@@ -569,7 +569,8 @@ and type_decl ?(members = []) depth name params body =
   in
   let head =
     Printf.sprintf
-      "type %s%s%s {"
+      "%stype %s%s%s {"
+      (match layout with Ast.Flat -> "flat " | Ast.Plain -> "")
       name
       (match params with
        | [] -> ""

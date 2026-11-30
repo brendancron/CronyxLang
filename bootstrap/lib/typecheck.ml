@@ -1071,6 +1071,11 @@ let ctx_traits : (string, string list * Ast.trait_body) Hashtbl.t = Hashtbl.crea
 let ctx_trait_spans : (string, Ast.span) Hashtbl.t = Hashtbl.create 8
 let ctx_type_spans : (string, Ast.span) Hashtbl.t = Hashtbl.create 8
 
+let flat_decls : (string, Ast.type_param list * Ast.type_body) Hashtbl.t = Hashtbl.create 8
+
+(* A cycle is reported once, by the first of its types to be checked. *)
+let flat_reported : (string, unit) Hashtbl.t = Hashtbl.create 8
+
 (* No trait in the key: two naming the same associated type would collide. *)
 let ctx_assoc : (string * string, Types.infer_ty) Hashtbl.t = Hashtbl.create 8
 
@@ -1174,7 +1179,7 @@ let rec unattributed (s : Ast.stmt) =
   match s.Ast.it with
   | `Attributed (attrs, inner) ->
     (match inner.Ast.it with
-     | `Type_decl (name, _, _) -> Hashtbl.replace decl_attrs name attrs
+     | `Type_decl (name, _, _, _) -> Hashtbl.replace decl_attrs name attrs
      | _ -> ());
     unattributed inner
   | _ -> s
@@ -1260,6 +1265,9 @@ let scoped_declarations f =
     f
 
 let reset_effects () =
+  Hashtbl.reset flat_decls;
+  Hashtbl.reset flat_reported;
+  Hashtbl.reset Types.flat_types;
   Hashtbl.reset ctx_effects.ops;
   Hashtbl.reset ctx_effects.declared;
   Hashtbl.reset ctx_op_owner;
@@ -3170,6 +3178,8 @@ let lowered ~at_end registry (e : checked_expr) : checked_expr option =
         | [], Some owner when Hashtbl.mem ctx_traits owner ->
           let identity = Types.IFn ([ inner.Ast.ann ], ann, Types.REmpty) in
           Some (node (`Call (Ast.annotated span identity (`Var "__upcast"), [ inner ])))
+        | _, Some owner when Types.is_flat owner ->
+          fail inner.Ast.span "'%s' is a flat type, so it can't be a trait object." (Types.string_of_ty data)
         | _, None ->
           fail
             inner.Ast.span
@@ -7500,9 +7510,16 @@ and declare_type_names (body : Ast.stmt list) =
   List.iter
     (fun (s : Ast.stmt) ->
       match s.Ast.it with
-      | `Type_decl (name, params, body) ->
+      | `Type_decl (name, params, body, layout) ->
         if Hashtbl.mem ctx_type_spans name || Hashtbl.mem ctx_types name
         then fail s.Ast.span "Type '%s' is already declared." name;
+        (match layout with
+         | Ast.Flat ->
+           Types.declare_flat name;
+           Hashtbl.replace flat_decls name (params, body)
+         | Ast.Plain ->
+           Hashtbl.remove Types.flat_types name;
+           Hashtbl.remove flat_decls name);
         Hashtbl.replace ctx_type_spans name s.Ast.span;
         Hashtbl.replace
           ctx_type_param_names
@@ -7549,7 +7566,7 @@ and declare_type_bodies (body : Ast.stmt list) =
     (fun (s : Ast.stmt) ->
       unreadable_member := None;
       match s.Ast.it with
-      | `Type_decl (name, params, body)
+      | `Type_decl (name, params, body, layout)
         when (match Hashtbl.find_opt ctx_type_spans name with
               | Some registered -> registered == s.Ast.span
               | None -> false) ->
@@ -7611,9 +7628,75 @@ and declare_type_bodies (body : Ast.stmt list) =
              List.map (fun (f : Ast.field) -> f.Ast.f_name, f.Ast.f_attrs) fields
            | Ast.T_variants variants ->
              List.map (fun (v : Ast.variant) -> v.Ast.v_name, v.Ast.v_attrs) variants);
-        Option.iter (fun e -> raise (Located e)) !unreadable_member
+        Option.iter (fun e -> raise (Located e)) !unreadable_member;
+        if layout = Ast.Flat then check_finite name
       | _ -> ())
     body
+
+(* Only flat types are followed: any other type is held as a reference, which
+   is one word whatever it holds, so it ends the path. *)
+and check_finite start =
+  let rec substituted map (te : Ast.type_expr) : Ast.type_expr =
+    match te.Ast.it with
+    | Ast.Ty_name n -> Option.value (List.assoc_opt n map) ~default:te
+    | Ast.Ty_app (n, args) -> { te with Ast.it = Ast.Ty_app (n, List.map (substituted map) args) }
+    | Ast.Ty_tuple items -> { te with Ast.it = Ast.Ty_tuple (List.map (substituted map) items) }
+    | _ -> te
+  in
+  let members name args =
+    match Hashtbl.find_opt flat_decls name with
+    | None -> []
+    | Some (params, body) ->
+      let map =
+        if List.length params = List.length args
+        then List.map2 (fun (p : Ast.type_param) a -> p.Ast.tp_name, a) params args
+        else []
+      in
+      let typed label te = name ^ "." ^ label, substituted map te in
+      (match body with
+       | Ast.T_fields fields -> List.map (fun (f : Ast.field) -> typed f.Ast.f_name f.Ast.f_ty) fields
+       | Ast.T_variants variants ->
+         List.concat_map
+           (fun (v : Ast.variant) ->
+             match v.Ast.v_payload with
+             | Ast.P_none -> []
+             | Ast.P_tuple items -> List.map (typed v.Ast.v_name) items
+             | Ast.P_fields fields -> List.map (fun (l, te) -> typed (v.Ast.v_name ^ "." ^ l) te) fields)
+           variants)
+  in
+  let rec through visiting path (te : Ast.type_expr) =
+    match te.Ast.it with
+    | Ast.Ty_tuple items -> List.find_map (through visiting path) items
+    | Ast.Ty_name n | Ast.Ty_app (n, _) when Types.is_flat n ->
+      let args =
+        match te.Ast.it with
+        | Ast.Ty_app (_, args) -> args
+        | _ -> []
+      in
+      if String.equal n start
+      then Some (List.rev path)
+      else if List.mem n visiting
+      then None
+      else
+        List.find_map
+          (fun (label, member) -> through (n :: visiting) (label :: path) member)
+          (members n args)
+    | _ -> None
+  in
+  List.iter
+    (fun (label, (te : Ast.type_expr)) ->
+      match through [ start ] [ label ] te with
+      | Some path ->
+        List.iter
+          (fun label -> Hashtbl.replace flat_reported (List.hd (String.split_on_char '.' label)) ())
+          path;
+        fail
+          te.Ast.span
+          "Flat type '%s' holds itself in place (%s), so it has no finite size."
+          start
+          (String.concat ", " path)
+      | None -> ())
+    (if Hashtbl.mem flat_reported start then [] else members start [])
 
 (* A written head is the type at whatever the constructor pins; one that is not
    is what every non-GADT builds. *)
@@ -7870,7 +7953,7 @@ and walk_block env ctx (body : Ast.stmt list) : checked_stmt list =
     List.iter
       (fun (s : Ast.stmt) ->
         match s.Ast.it with
-        | `Type_decl (name, _, _) -> Hashtbl.replace local_type_home name env
+        | `Type_decl (name, _, _, _) -> Hashtbl.replace local_type_home name env
         | _ -> ())
       body;
     Fun.protect
@@ -8438,7 +8521,7 @@ and infer_stmt_impl ~generalize env ctx assigned (s : Ast.stmt) : checked_stmt =
     Types.row_within d.d_row ctx.row;
     if not closes_loop then deferred_rows := d :: !deferred_rows;
     node (`Defer inner)
-  | `Type_decl (name, params, body) -> node (`Type_decl (name, params, body))
+  | `Type_decl (name, params, body, layout) -> node (`Type_decl (name, params, body, layout))
   | `Trait_decl (name, params, body) ->
     if Ast.is_effect body then declare_operations env span name params (operations_of span name body);
     node (`Trait_decl (name, params, body))

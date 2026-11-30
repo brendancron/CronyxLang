@@ -1,0 +1,10 @@
+flat type Counter { n: Int }
+
+impl Counter {
+    fn bump(self) { self.n = self.n + 1; }
+    fn read(self): Int { return self.n; }
+}
+
+var c = Counter { n: 0 };
+c.bump();
+print(c.read());

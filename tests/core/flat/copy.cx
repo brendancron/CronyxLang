@@ -1,0 +1,15 @@
+type Point { x: Int, y: Int }
+var a = Point { x: 1, y: 2 };
+var b = a;
+b.x = 99;
+print(a.x);
+
+flat type FlatPoint { x: Int, y: Int }
+var c = FlatPoint { x: 1, y: 2 };
+var d = c;
+d.x = 99;
+print(c.x);
+print(d.x);
+print(c);
+print(c == FlatPoint { x: 1, y: 2 });
+print(c == d);

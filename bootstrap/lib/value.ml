@@ -62,6 +62,12 @@ let rec lookup env name =
 
 let define env name v = Hashtbl.replace env.vars name (ref v)
 
+(* The fields of a flat record that are plain are shared by the copy. *)
+let rec copied = function
+  | Record (Some name, fields) when Types.is_flat name ->
+    Record (Some name, List.map (fun (label, cell) -> label, ref (copied !cell)) fields)
+  | v -> v
+
 let type_name = function
   | Tuple _ -> "tuple"
   | Record _ -> "record"

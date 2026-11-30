@@ -258,7 +258,8 @@ type FnDecl {
 type TypeDecl {
     name: Name,
     params: List<TypeParam>,
-    body: TypeBody
+    body: TypeBody,
+    flat: Bool
 }
 
 type TypeBody {
