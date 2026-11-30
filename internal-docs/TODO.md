@@ -31,16 +31,6 @@ fn report() {
 
 The fix is to emit a nested generic's instances in the body that declared it, one set per instance of the enclosing function when that is monomorphized too, which makes `drain` and the memo of instances per scope rather than per program. A nested function using only its enclosing function's parameters is unaffected: copying the enclosing function settles them (`effects/async/interleaved`). The walk lifts a comptime function declared in a body for the same reason ([Static Params](Static%20Params.md#comptime-functions-in-a-body)), so the two would move together.
 
-## A flat type reaching a trait object
-
-Owner: [Static vs Dynamic Invocation.md](Static%20vs%20Dynamic%20Invocation.md)
-
-Trait objects are built, and a normal type reaching one costs nothing: the value is behind a pointer already and the coercion pairs it with a table. A `flat` type is the case left open — the author wrote `flat` to say the value lives in place, and an object needs it not to.
-
-The direction is that it takes an explicit box at the coercion — `var s: Speaker = box azalea;` — so the allocation is written where it happens rather than inferred from the target type. Since there is no `dyn`, this is the only marker a reader gets, which is the argument for it.
-
-What is not settled is the spelling, whether the box is a type a program can name or only a coercion the checker inserts, and whether the same form is what an explicitly boxed recursive type already uses. Nothing rejects the coercion today because `flat` does not exist yet either.
-
 ## Wildcard imports and metaprocessing
 
 Owner: [Modules.md](Modules.md)
@@ -175,3 +165,17 @@ fn f(): int {
 ```
 
 `cx build` accepts this, and so does the build `cx publish` runs before publishing; the mistake surfaces in the first consumer that calls `f`. The direction is to treat every top-level function of a library as a root when building it, so the public surface is checked where it is written. The alternative — reporting an undefined name early whenever no reachable `meta` block could generate it — needs the early check to know what every `meta` block might emit.
+
+## How much the compiler wraps implicitly
+
+Owner: [Implicit Main Playground.md](Implicit%20Main%20Playground.md)
+
+A program's top level now passes through several wrappings nobody wrote, and each one is something a reader of `--dump-processed` has to know to recognise:
+
+- the entry file's top-level statements become the body of `fn main(): Int`, with `return 0` added when the end can be reached;
+- the functions that read a top-level `var` (or call one that does) are nested in `main`, and the rest stay declarations;
+- `__root` wraps the body in a handler for each system effect it performs;
+- each top-level statement that throws runs under `__throwing`;
+- the CPS transform wraps what takes control, and hands evidence along.
+
+Each is reasonable on its own; together the processed program is hard to predict from the source. To decide: which of these should be written by the programmer instead (an explicit `main`, an explicit handler), which can be shown as one step (one `main` that holds the handlers rather than a body handed to the root), and whether `--dump-processed` should be able to show the program before each one.

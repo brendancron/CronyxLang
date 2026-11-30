@@ -16,12 +16,12 @@ flowchart TD
         typeofexpr --> splice_p
         quoted --> splice_p
         children_p --> declofexpr{"declof"}
-        children_p --> callsite{"call, operator, method, type"}
+        children_p --> callsite{"call, operator, method"}
         callsite --> cache_p["Check decl cache"] --> decl_p["Metaprocess decl"]
         children_p --> otherstmt{"other"}
         decl_p -- "from a call" --> typecheck_p["Typecheck"]
         declofexpr --> cache_p
-        decl_p -- "from declof" --> splice_p
+        decl_p -- "from declof, or inlined" --> splice_p
         otherstmt --> typecheck_p
         splice_p --> typecheck_p
     end
@@ -29,16 +29,17 @@ flowchart TD
     program -- "entry's top-level statements" --> stmt{"stmt"}
     stmt --> quoted
     stmt --> processed
-    typecheck_p --> Prune --> processed_tree{"processed syntax tree"}
+    typecheck_p --> processed_stmt{"processed stmt"} --> Prune --> processed_tree{"processed syntax tree"}
     stmt ~~~ processed_tree
+    processed_tree --> defer_p["Lower defer"] --> lowered_tree{"lowered syntax tree"}
 
     subgraph eval_g["Eval"]
         interpret_p["Interpret"]
         compile_p["Compile"]
     end
 
-    processed_tree --> interpret_p
-    processed_tree --> compile_p
+    lowered_tree --> interpret_p
+    lowered_tree --> compile_p
 ```
 
 # Metaprocessing Truths
@@ -51,7 +52,7 @@ Metaprocessing is a complex recursive task, so I am going to list true statement
 # Working Examples
 
 ```cronyx
-effect Ask { ctl ask(): Int; }
+effect Ask { ctl ask(): int; }
 
 var ret = run {
     var n = ask();
@@ -69,9 +70,9 @@ print(ret);
 ```
 
 lets say run evaluates to `<Run>` and ask resumes with type `<Ask>`:
-```
+```cx
 trait Ask {
-	fn ask(): Int;
+	fn ask(): int;
 }
 
 var ret = run<String> {
@@ -96,8 +97,8 @@ returns exactly once whatever handles it.
 
 ```cronyx
 trait Effect {
-    fn log(msg: String): Unit;
-    @ctl fn choose(options: Array<Int>): Int;
+    fn log(msg: string): unit;
+    @ctl fn choose(options: Array<int>): int;
 }
 ```
 
@@ -117,12 +118,12 @@ trait EffectHandler<E, R> {
                     gen handled(op);
                 }
             }
-            _ => { fail(str(E) + " is not a trait, so it has no operations to handle"); }
+            _ => { fail("not a trait, so it has no operations to handle"); }
         }
     }
 }
 
-fn takes_control(op: MethodSig): Bool {
+fn takes_control(op: MethodSig): bool {
     for (a in op.attrs) {
         if (str(a.name) == "ctl") { return true; }
     }
@@ -164,8 +165,8 @@ fn handled(op: MethodSig): MethodSig {
 
 ```cronyx
 trait EffectHandler<Effect, String> {
-    fn log(msg: String): Unit;
-    fn choose(options: Array<Int>, resume: (Int) -> String): String;
+    fn log(msg: string): unit;
+    fn choose(options: Array<int>, resume: (int) -> String): String;
 }
 ```
 
@@ -173,10 +174,10 @@ and a handler is an ordinary impl of it:
 
 ```cronyx
 type Picker impl EffectHandler<Effect, String> {
-    fn log(msg: String): Unit {
+    fn log(msg: string): unit {
         print(msg);
     }
-    fn choose(options: Array<Int>, resume: (Int) -> String): String {
+    fn choose(options: Array<int>, resume: (int) -> String): String {
         var last = "";
         for (x in options) { last = resume(x); }
         return last;
@@ -213,7 +214,7 @@ that type, and every instance under the key takes the value as a parameter. A
 handler that reads nothing has no fields, and the parameter disappears.
 
 ```cronyx
-var out: List<String> = [];
+var out: List<string> = [];
 run {
     greet("ada");
 } handle<Console> {
@@ -227,12 +228,12 @@ an effect with `@ctl` operations is generic over the run's type:
 
 ```cronyx
 type BasicLog impl Log {
-    fn log(msg: String) { print("From handler definition: " + msg); }
+    fn log(msg: string) { print("From handler definition: " + msg); }
 }
 
 type Picker<R> impl EffectHandler<Effect, R> {
-    fn log(msg: String) { print(msg); }
-    fn choose(options: Array<Int>, k: (Int) -> R): R {
+    fn log(msg: string) { print(msg); }
+    fn choose(options: Array<int>, k: (int) -> R): R {
         var last = "";
         for (x in options) { last = k(x); }
         return last;
@@ -307,7 +308,7 @@ in `tests/effects` are its specification:
   order (`suspend_in_field_assign`, `suspend_in_variant`).
 - A continuation's type carries the effects its run passes outward,
   `(A) -> <ρ> R`, so it is typed honestly where it is stored
-  (`List<() -> <Error> Unit>`), and calling it outside the runs that handle
+  (`List<() -> <Error> unit>`), and calling it outside the runs that handle
   those effects is an unhandled effect. `abort_after_resumption` drains its
   stored continuations inside the `Error` run.
 - A `defer` in an arm runs when the arm is unwound past, while the arm's code
@@ -352,9 +353,9 @@ against the expected type if it has one, and on its own otherwise.
 A child that gives the type is processed before the child that uses it:
 
 ```
-var xs: Set<Int> = [1, 2];
-fn make(): Set<Int> { return [1, 2]; }
-fn takes(s: Set<Int>) { }
+var xs: Set<int> = [1, 2];
+fn make(): Set<int> { return [1, 2]; }
+fn takes(s: Set<int>) { }
 takes([1, 2]);
 Box { items: [1, 2] }
 ```
@@ -374,8 +375,8 @@ key is not settled:
 
 ```
 fn helper<T>(t: T): T { return t; }
-var g: (Int) -> Int = helper;
-var h = helper<Int>;
+var g: (int) -> int = helper;
+var h = helper<int>;
 var f = helper;
 ```
 
@@ -396,8 +397,8 @@ its written signature. If the signature leaves a type to inference, inference
 fails there, and writing the type fixes it:
 
 ```
-fn is_even(n: Int) { if (n == 0) { return true; } return is_odd(n - 1); }
-fn is_odd(n: Int)  { if (n == 0) { return false; } return is_even(n - 1); }
+fn is_even(n: int) { if (n == 0) { return true; } return is_odd(n - 1); }
+fn is_odd(n: int)  { if (n == 0) { return false; } return is_even(n - 1); }
 is_even(4);
 ```
 
@@ -407,7 +408,7 @@ guard against it. A function that calls itself at a new key each time loops
 forever, because every instance needs the next one:
 
 ```
-fn nest<T>(t: T, n: Int): Int {
+fn nest<T>(t: T, n: int): int {
 	if (n == 0) { return 0; }
 	return nest([t], n - 1);   // {T = int} → {T = List<int>} → {T = List<List<int>>} → …
 }
@@ -439,45 +440,29 @@ or stops existing.
   there, a record of that impl's method instances, so it reaches every method
   of the impl through the decl cache.
 
-# Implementing Traits in the Type
-A type can name the traits it implements in its own declaration, the way a Java or C# class lists
-its interfaces. The body holds its fields, then the methods of every trait it names:
-
-```
-type Five impl EffectHandler<Ask, String> {
-	fn ask(resume) {
-		var s = resume(5);
-		print(s);
-		return "some string";
-	}
-}
-```
-
-is the same as the two declarations
+# TODO
+A shorthand for a type that exists only to implement one trait. Today that is
+two declarations:
 
 ```
 type Five {}
-impl EffectHandler<Ask, String> for Five {
-	fn ask(resume) {
-		var s = resume(5);
-		print(s);
+impl AskHandler<String> for Five {
+	fn ask(resume: (int) -> String): String {
+		var str = resume(5);
+		print(str);
 		return "some string";
 	}
 }
 ```
 
-Several traits are separated by commas, and a type with fields and static params works the same way:
+and it should be one, something like:
 
-```
-type Picker<R> impl EffectHandler<Choose, R>, Display {
-	last: Int,
-	fn choose(options, k) { return k(options[0]); }
-	fn fmt(self): String { return "a picker"; }
+```cx
+type Five impl AskHandler<String> {
+	fn ask(resume: (int) -> String): String {
+		var str = resume(5);
+		print(str);
+		return "some string";
+	}
 }
 ```
-
-Each method goes to the trait that declares it. A method no named trait declares belongs to the
-type itself. A method name two of the named traits both declare is an error; that pair is written
-as separate `impl` declarations. A trait whose meta block generates its methods, as
-`EffectHandler` does, declares none until its instance runs, so it takes every method the other
-named traits do not declare; two such traits on one type are written as separate `impl`s.

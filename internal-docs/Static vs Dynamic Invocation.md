@@ -203,4 +203,4 @@ Two further cases are worth naming even though neither is reachable today. A met
 
 # What it costs
 
-An indirect call, and the inlining that the direct call would have allowed. Not an allocation: the intent is that a normal type is heap-allocated already, so pairing it with a table moves no data. A `flat` type is the exception, and the exception is deliberate — it was written `flat` to say the value lives in place, and an object needs it not to. That coercion takes an explicit box, which is the open question [TODO](TODO.md) carries.
+An indirect call, and the inlining that the direct call would have allowed. Not an allocation: the intent is that a normal type is heap-allocated already, so pairing it with a table moves no data. A `flat` type is the exception, and the exception is deliberate — it was written `flat` to say the value lives in place, and an object needs it not to. So a flat value is put behind a pointer first, `Box.new(a)` or `&a`, and the coercion takes that pointer; a flat value itself is an error ([Allocation](Allocation.md#flat-types)).
