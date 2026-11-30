@@ -769,6 +769,7 @@ let cases =
   ; "tests/core/traits/dyn/target"
   ; "tests/core/traits/dyn/equal"
   ; "tests/core/traits/dyn/equal_impl"
+  ; "tests/core/traits/dyn/unwritten_result"
   ; "tests/core/modules/local_binders/main"
   ; "tests/core/modules/callee_stays_pure/main"
   ; "tests/core/modules/entry_var_shadowed/main"
@@ -814,6 +815,7 @@ let error_cases =
     (* Inference never produces a trait object; only a written type asks for one. *)
   ; "tests/core/traits/errors/inferred_trait_object"
   ; "tests/core/traits/errors/not_an_implementer"
+  ; "tests/core/traits/errors/unwritten_result_is_unit"
   ; "tests/core/traits/errors/impl_row_inferred"
   ; "tests/core/traits/errors/impl_bound_unmet"
   ; "tests/core/traits/in_type/errors/declared_twice"

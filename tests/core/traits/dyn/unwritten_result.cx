@@ -1,0 +1,8 @@
+trait Bump { fn bump(self); }
+type Gauge { n: Int }
+impl Bump for Gauge { fn bump(self) { self.n += 10; } }
+
+var g = Gauge { n: 1 };
+var b: Bump = g;
+b.bump();
+print(g.n);
