@@ -19,7 +19,53 @@ const EXTRA_PATH = [
   "/usr/local/bin",
 ];
 
-function runCronyx(source, settings) {
+// `cx run --sections` writes a `-- run --` line on stdout and on stderr just
+// before the program runs: before it on either stream is compile time, after it
+// is the run. `--show-processed` puts `-- processed --` and the processed code
+// at the end of the compile-time stdout, and `--time` puts its line after a
+// `-- time --` line on stderr.
+const FLAGS = ["--sections", "--show-processed", "--time"];
+const RUN_MARK = "-- run --\n";
+const PROCESSED_MARK = "-- processed --\n";
+const TIME_MARK = "-- time --\n";
+
+// Where [mark] starts a line of [text], or -1.
+function lineIndex(text, mark) {
+  if (text.startsWith(mark)) return 0;
+  const at = text.indexOf("\n" + mark);
+  return at < 0 ? -1 : at + 1;
+}
+
+function splitAt(text, mark) {
+  const at = lineIndex(text, mark);
+  return at < 0 ? [text, null] : [text.slice(0, at), text.slice(at + mark.length)];
+}
+
+function sections(result) {
+  const [compileOut, runOut] = splitAt(result.stdout, RUN_MARK);
+  const [compileErr, runErr] = splitAt(result.stderr, RUN_MARK);
+  const [comptimeOut, processed] = splitAt(compileOut, PROCESSED_MARK);
+  let runtimeErr = runErr;
+  let time = null;
+  if (runErr !== null) {
+    const at = lineIndex(runErr, TIME_MARK);
+    if (at >= 0) {
+      const rest = runErr.slice(at + TIME_MARK.length);
+      const end = rest.indexOf("\n");
+      time = (end < 0 ? rest : rest.slice(0, end)).trim();
+      runtimeErr = runErr.slice(0, at) + (end < 0 ? "" : rest.slice(end + 1));
+    }
+  }
+  return {
+    comptime: { stdout: comptimeOut, stderr: compileErr },
+    processed,
+    ran: runOut !== null,
+    runtime: { stdout: runOut ?? "", stderr: runtimeErr ?? "" },
+    time,
+  };
+}
+
+function runCronyx(source, settings, flags = []) {
   return new Promise((resolve) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cronyx-obsidian-"));
     const file = path.join(dir, "block.cx");
@@ -31,7 +77,7 @@ function runCronyx(source, settings) {
     const started = Date.now();
     execFile(
       settings.cxPath,
-      ["run", "block.cx"],
+      ["run", ...flags, "block.cx"],
       { cwd: dir, env, timeout: settings.timeoutSeconds * 1000, maxBuffer: 4 * 1024 * 1024 },
       (error, stdout, stderr) => {
         fs.rmSync(dir, { recursive: true, force: true });
@@ -54,6 +100,7 @@ class CronyxRunner extends Plugin {
     // Obsidian re-renders a block on every edit elsewhere in the note, so
     // without this each keystroke would wipe the output of every block run.
     this.cache = new Map();
+    this.showProcessed = new Set();
     this.addSettingTab(new CronyxSettings(this.app, this));
     this.registerMarkdownCodeBlockProcessor("cronyx", (source, el) => this.render(source, el));
     this.registerMarkdownCodeBlockProcessor("cx", (source, el) => this.render(source, el));
@@ -64,44 +111,70 @@ class CronyxRunner extends Plugin {
     el.createEl("pre", { cls: "language-cronyx" }).createEl("code", { text: source });
 
     const bar = el.createDiv({ cls: "cronyx-bar" });
-    const button = bar.createEl("button", { text: "Run" });
+    const runButton = bar.createEl("button", { text: "Run" });
+    const toggle = bar.createEl("label", { cls: "cronyx-toggle" });
+    const checkbox = toggle.createEl("input", { type: "checkbox" });
+    toggle.appendText("Metaprocess");
+    checkbox.checked = this.showProcessed.has(source);
     const status = bar.createSpan({ cls: "cronyx-status" });
     const output = el.createDiv({ cls: "cronyx-output" });
 
-    const run = async (fresh) => {
-      let pending = fresh ? null : this.cache.get(source);
-      if (!pending) {
-        pending = runCronyx(source, this.settings);
-        this.cache.set(source, pending);
-      }
-      button.disabled = true;
+    const redraw = async () => {
+      const pending = this.cache.get(source);
+      if (!pending) return;
+      runButton.disabled = true;
       status.setText("running…");
+      status.toggleClass("cronyx-failed", false);
       const result = await pending;
-      button.disabled = false;
-      this.show(result, status, output);
+      runButton.disabled = false;
+      this.show(result, checkbox.checked, status, output);
     };
 
-    button.addEventListener("click", () => run(true));
-    if (this.cache.has(source)) run(false);
+    runButton.addEventListener("click", () => {
+      this.cache.set(source, runCronyx(source, this.settings, FLAGS));
+      redraw();
+    });
+    // Every run asks for the processed code, so the box is only shown or hidden.
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) this.showProcessed.add(source);
+      else this.showProcessed.delete(source);
+      redraw();
+    });
+    redraw();
   }
 
-  show(result, status, output) {
+  show(result, withProcessed, status, output) {
     output.empty();
-    const failed = result.code !== 0 || result.note;
-    status.setText(
-      result.note ??
-        (result.code === 0 ? `ok · ${result.ms} ms` : `exit ${result.code} · ${result.ms} ms`)
-    );
-    status.toggleClass("cronyx-failed", !!failed);
-    if (result.stdout) output.createEl("pre", { cls: "cronyx-stdout", text: result.stdout });
-    if (result.stderr) output.createEl("pre", { cls: "cronyx-stderr", text: result.stderr });
-    if (!result.stdout && !result.stderr && !failed) {
-      output.createEl("pre", { cls: "cronyx-empty", text: "(no output)" });
+    const parts = sections(result);
+    const failed = result.code !== 0 || !!result.note;
+    const outcome = result.note ?? (result.code === 0 ? "ok" : `exit ${result.code}`);
+    status.setText(`${outcome} · ${parts.time ?? `${result.ms} ms`}`);
+    status.toggleClass("cronyx-failed", failed);
+
+    this.box(output, "comptime", parts.comptime, "(no output)");
+    if (withProcessed) {
+      output.createDiv({ cls: "cronyx-label", text: "processed" });
+      if (parts.processed !== null) {
+        output
+          .createEl("pre", { cls: "cronyx-processed language-cronyx" })
+          .createEl("code", { text: parts.processed });
+      } else {
+        output.createEl("pre", { cls: "cronyx-empty", text: "(not reached)" });
+      }
     }
+    this.box(output, "runtime", parts.runtime, parts.ran ? "(no output)" : "(not run)");
+  }
+
+  box(output, label, { stdout, stderr }, empty) {
+    output.createDiv({ cls: "cronyx-label", text: label });
+    if (stdout) output.createEl("pre", { cls: "cronyx-stdout", text: stdout });
+    if (stderr) output.createEl("pre", { cls: "cronyx-stderr", text: stderr });
+    if (!stdout && !stderr) output.createEl("pre", { cls: "cronyx-empty", text: empty });
   }
 
   onunload() {
     this.cache.clear();
+    this.showProcessed.clear();
   }
 }
 
@@ -143,3 +216,4 @@ class CronyxSettings extends PluginSettingTab {
 
 module.exports = CronyxRunner;
 module.exports.runCronyx = runCronyx;
+module.exports.sections = sections;

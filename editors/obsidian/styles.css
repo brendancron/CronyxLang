@@ -39,3 +39,21 @@
 .cronyx-output pre.cronyx-empty {
   color: var(--text-faint);
 }
+
+.cronyx-output .cronyx-label {
+  padding: 0.4em 0 0.15em;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.cronyx-output pre.cronyx-processed {
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.cronyx-bar .cronyx-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  cursor: pointer;
+}
