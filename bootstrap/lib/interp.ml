@@ -122,6 +122,8 @@ let nominal (ty : Types.ty) =
   | Types.Named (name, _) | Types.Sum (name, _) -> Some name
   | _ -> None
 
+(* A flat record is copied wherever it is read, so no two places ever hold the
+   same one; [place] is the read that does not copy, for the target of a write. *)
 let rec eval env (e : Ast.resolved_expr) : value =
   let span = e.Ast.span in
   match e.Ast.it with
@@ -134,10 +136,7 @@ let rec eval env (e : Ast.resolved_expr) : value =
   | `Char c -> Chr c
   | `Bool b -> Bool b
   | `Unit -> Unit
-  | `Var name ->
-    (match lookup env name with
-     | Some r -> !r
-     | None -> fail span "Undefined variable '%s'." name)
+  | `Var _ | `Field _ | `Array_get _ | `Tuple_get _ -> copied (place env e)
   | `Assign (name, v) ->
     let value = eval env v in
     (match lookup env name with
@@ -185,13 +184,9 @@ let rec eval env (e : Ast.resolved_expr) : value =
     let length = eval env length in
     let fill = eval env fill in
     (match length with
-     | Int n when n >= 0 -> Array (Array.make n fill)
+     | Int n when n >= 0 -> Array (Array.init n (fun _ -> copied fill))
      | Int _ -> fail span "An array's length must not be negative."
      | v -> fail span "Expected an int length, got %s." (type_name v))
-  | `Array_get (target, index) ->
-    let items = as_array target.Ast.span (eval env target) in
-    let i = as_index index.Ast.span (eval env index) in
-    items.(in_bounds index.Ast.span items i)
   | `Array_set (target, index, v) ->
     let items = as_array target.Ast.span (eval env target) in
     let i = as_index index.Ast.span (eval env index) in
@@ -207,15 +202,8 @@ let rec eval env (e : Ast.resolved_expr) : value =
   | `Record_lit fields ->
     Record (nominal e.Ast.ann, List.map (fun (l, v) -> l, ref v) (eval_labeled env fields))
   | `Variant (name, fields) -> Variant (nominal e.Ast.ann, name, eval_labeled env fields)
-  | `Field (target, label) ->
-    (match eval env target with
-     | Record (_, fields) ->
-       (match List.assoc_opt label fields with
-        | Some v -> !v
-        | None -> fail span "No field '%s'." label)
-     | v -> fail span "Cannot take a field of %s." (type_name v))
   | `Field_assign (target, label, v) ->
-    let target = eval env target in
+    let target = place env target in
     let value = eval env v in
     (match target with
      | Record (_, fields) ->
@@ -225,10 +213,31 @@ let rec eval env (e : Ast.resolved_expr) : value =
           value
         | None -> fail span "No field '%s'." label)
      | other -> fail span "Cannot take a field of %s." (type_name other))
+
+and place env (e : Ast.resolved_expr) : value =
+  let span = e.Ast.span in
+  match e.Ast.it with
+  | `Var name ->
+    (match lookup env name with
+     | Some r -> !r
+     | None -> fail span "Undefined variable '%s'." name)
+  | `Field (target, label) ->
+    (match place env target with
+     | Record (_, fields) ->
+       (match List.assoc_opt label fields with
+        | Some v -> !v
+        | None -> fail span "No field '%s'." label)
+     | v -> fail span "Cannot take a field of %s." (type_name v))
+  | `Array_get (target, index) ->
+    let items = as_array target.Ast.span (eval env target) in
+    let i = as_index index.Ast.span (eval env index) in
+    items.(in_bounds index.Ast.span items i)
   | `Tuple_get (target, index) ->
-    (match eval env target with
+    (match place env target with
      | Tuple items -> List.nth items index
      | v -> fail span "Cannot take a field of %s." (type_name v))
+  | _ -> eval env e
+
 and closure env name params body =
   let names = List.map (fun (p : Ast.param) -> p.Ast.name) params in
   let rec self =
@@ -368,7 +377,7 @@ and exec env (s : Ast.resolved_stmt) : unit =
   | `Var_tuple (names, init) ->
     (match eval env init with
      | Value.Tuple items when List.length items = List.length names ->
-       List.iter2 (fun name v -> define env name v) names items
+       List.iter2 (fun name v -> define env name (copied v)) names items
      | v -> Value.fail s.Ast.span "Cannot take %s apart." (type_name v))
   | `Var_decl (name, _, init) ->
     let v =
@@ -418,7 +427,7 @@ and exec env (s : Ast.resolved_stmt) : unit =
         when String.equal name tag ->
         Some
           (List.map
-             (fun (label, binding) -> binding, List.assoc label fields)
+             (fun (label, binding) -> binding, copied (List.assoc label fields))
              (Ast.payload_fields payload))
       | _ -> None
     in

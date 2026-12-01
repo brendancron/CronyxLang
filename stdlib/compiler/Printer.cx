@@ -615,7 +615,9 @@ fn __import(i: Import): String {
 }
 
 fn __type_decl(depth: Int, t: TypeDecl, members: List<Stmt>): String {
-    var out = __line(depth, "type " + str(t.name) + __type_params(t.params) + " {");
+    var head = "type ";
+    if (t.flat) { head = "flat type "; }
+    var out = __line(depth, head + str(t.name) + __type_params(t.params) + " {");
     var parts: List<String> = [];
     match t.body {
         TypeBody.Fields(fields) => {

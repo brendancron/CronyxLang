@@ -885,7 +885,11 @@ and declaration s : Ast.stmt option =
       Some (var_decl s sp)
     | Token.Type ->
       ignore (advance s);
-      Some (type_decl s sp)
+      Some (type_decl s sp Ast.Plain)
+    | Token.Identifier "flat" when (peek_at s 1).Token.token_type = Token.Type ->
+      ignore (advance s);
+      ignore (advance s);
+      Some (type_decl s sp Ast.Flat)
     | Token.At | Token.Doc _ ->
       let list = attributes s in
       (match declaration s with
@@ -1416,7 +1420,7 @@ and attribute_arg s =
      | _ -> raise (error s tok "An attribute argument must be a literal."))
   | _ -> raise (error s tok "An attribute argument must be a literal.")
 
-and type_decl s sp : Ast.stmt =
+and type_decl s sp layout : Ast.stmt =
   let name = consume_identifier s "Expected a type name." in
   let params = declared_type_params s in
   (* Each trait named stands among the members as an impl with no methods,
@@ -1438,7 +1442,7 @@ and type_decl s sp : Ast.stmt =
       traits []
   in
   if implemented = [] && Option.is_some (matches s [ Token.Semicolon ])
-  then Ast.at sp (`Type_decl (name, params, Ast.T_fields []))
+  then Ast.at sp (`Type_decl (name, params, Ast.T_fields [], layout))
   else (
   ignore (consume s Token.Left_brace "Expected '{' after type name.");
   (* The first member keyword ends the fields: `meta` and `fn` start no field,
@@ -1533,7 +1537,7 @@ and type_decl s sp : Ast.stmt =
   let members = members [] in
   ignore (consume s Token.Right_brace "Expected '}' after type body.");
   let body = if variants <> [] then Ast.T_variants variants else Ast.T_fields fields in
-  let decl = Ast.at sp (`Type_decl (name, params, body)) in
+  let decl = Ast.at sp (`Type_decl (name, params, body, layout)) in
   match implemented @ members with
   | [] -> decl
   | members -> Ast.at sp (`Type_members (decl, members)))

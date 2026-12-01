@@ -1,0 +1,27 @@
+flat type Inner { v: Int }
+flat type Outer { inner: Inner }
+
+var o = Outer { inner: Inner { v: 1 } };
+var p = o;
+p.inner.v = 2;
+print(o.inner.v);
+print(p.inner.v);
+
+type Shared { inner: Inner }
+var s = Shared { inner: Inner { v: 1 } };
+var t = s;
+t.inner.v = 2;
+print(s.inner.v);
+
+type Account { balance: Int }
+flat type Slot { id: Int, acct: Account }
+
+var a = Slot { id: 1, acct: Account { balance: 10 } };
+var b = a;
+b.id = 2;
+b.acct.balance = 99;
+print(a.id);
+print(a.acct.balance);
+b.acct = Account { balance: 0 };
+print(a.acct.balance);
+print(b.acct.balance);

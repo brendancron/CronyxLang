@@ -976,8 +976,14 @@ and beta sc (s : resolved_stmt) : resolved_stmt list =
   | _ -> [ s ]
 
 (* `var x = y;` where neither name ever holds another value: each read of
-   [x] after it reads [y]. *)
+   [x] after it reads [y]. Not for a flat value, whose fields a write through
+   [x] must not change in [y]. *)
 and propagate sc body =
+  let flat (e : resolved_expr) =
+    match e.ann with
+    | Types.Named (n, _) | Types.Sum (n, _) -> Types.is_flat n
+    | _ -> false
+  in
   let propagates x =
     if is_fresh x
     then not (Hashtbl.mem fresh_assigned x)
@@ -996,7 +1002,7 @@ and propagate sc body =
   let rec go = function
     | [] -> []
     | ({ it = `Var_decl (x, _, Some init); _ } : resolved_stmt) :: rest
-      when propagates x && trivial sc init && not (names_inline init) ->
+      when propagates x && trivial sc init && not (names_inline init) && not (flat init) ->
       go (List.map (subst_stmt (M.singleton x init)) rest)
     | s :: rest -> s :: go rest
   in

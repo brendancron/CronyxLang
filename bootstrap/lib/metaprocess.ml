@@ -305,7 +305,7 @@ let substitution ?(row = Fun.id) (bound : (string, Value.value) Hashtbl.t) =
             ; ib_methods = List.map (method_def shadowed) impl.Ast.ib_methods
             } )
       | `Derive (traits, target) -> `Derive (traits, named target)
-      | `Type_decl (name, params, body) ->
+      | `Type_decl (name, params, body, layout) ->
         let body =
           match body with
           | Ast.T_fields fields ->
@@ -320,7 +320,7 @@ let substitution ?(row = Fun.id) (bound : (string, Value.value) Hashtbl.t) =
                    })
                  variants)
         in
-        `Type_decl (named name, params, body)
+        `Type_decl (named name, params, body, layout)
       | `Trait_decl (name, params, methods) -> `Trait_decl (named name, params, methods)
       | `Gen inner -> `Gen (stmt shadowed inner)
       | `Type_members (decl, members) ->
@@ -1534,7 +1534,7 @@ let typed_reads type_in runtime (s : Ast.stmt) =
 let variant_of w (ty : string) (name : string) =
   let rec declares (s : Ast.stmt) =
     match s.Ast.it with
-    | `Type_decl (n, _, Ast.T_variants variants) when String.equal n ty ->
+    | `Type_decl (n, _, Ast.T_variants variants, _) when String.equal n ty ->
       List.exists (fun (v : Ast.variant) -> String.equal v.Ast.v_name name) variants
     | `Attributed (_, inner) -> declares inner
     | _ -> false
@@ -1933,7 +1933,7 @@ let rec performs_gen w name params body =
 
 let rec declared_of (s : Ast.stmt) =
   match s.Ast.it with
-  | `Fn (name, _, _, _) | `Type_decl (name, _, _) | `Trait_decl (name, _, _) -> [ name ]
+  | `Fn (name, _, _, _) | `Type_decl (name, _, _, _) | `Trait_decl (name, _, _) -> [ name ]
   | `Attributed (_, inner) -> declared_of inner
   | _ -> []
 
@@ -2633,7 +2633,7 @@ and renamed_locals (d : Typecheck.walk_decl) name body =
     let renames = Hashtbl.create 4 in
     let rec note (s : Ast.stmt) =
       match s.Ast.it with
-      | `Type_decl (n, _, _) when starts_with ~prefix n ->
+      | `Type_decl (n, _, _, _) when starts_with ~prefix n ->
         Hashtbl.replace
           renames
           n
@@ -2968,13 +2968,20 @@ and copy_decl ?(reach = ignore) w copy : Ast.stmt option =
           g.tt_params;
         let decl = substitute written g.tt_decl in
         let renamed = renamed_type w ~reach in
+        (* Made after the check, so nothing else registers it as flat. *)
+        (match decl.Ast.it with
+         | `Type_decl (_, _, _, Ast.Flat) -> Types.declare_flat copy
+         | _ -> ());
         match decl.Ast.it with
-        | `Type_decl (_, _, Ast.T_fields fields) ->
+        | `Type_decl (_, _, Ast.T_fields fields, layout) ->
           Ast.at
             span
             (`Type_decl
-              (copy, [], Ast.T_fields (List.map (fun (f : Ast.field) -> { f with Ast.f_ty = renamed f.Ast.f_ty }) fields)))
-        | `Type_decl (_, _, Ast.T_variants variants) ->
+              ( copy
+              , []
+              , Ast.T_fields (List.map (fun (f : Ast.field) -> { f with Ast.f_ty = renamed f.Ast.f_ty }) fields)
+              , layout ))
+        | `Type_decl (_, _, Ast.T_variants variants, layout) ->
           Ast.at
             span
             (`Type_decl
@@ -2987,7 +2994,8 @@ and copy_decl ?(reach = ignore) w copy : Ast.stmt option =
                          Ast.v_payload = Ast.map_payload renamed v.Ast.v_payload
                        ; v_result = Option.map renamed v.Ast.v_result
                        })
-                     variants) ))
+                     variants)
+              , layout ))
         | _ -> decl)
       (Hashtbl.find_opt w.generic_decls base)
 
@@ -3044,7 +3052,7 @@ and instantiate_type w (tt : comptime_type) static_args span =
     let decl = substitute named tt.tt_decl in
     let decl =
       match decl.Ast.it with
-      | `Type_decl (_, _, body) -> { decl with Ast.it = `Type_decl (copy, [], body) }
+      | `Type_decl (_, _, body, layout) -> { decl with Ast.it = `Type_decl (copy, [], body, layout) }
       | _ -> decl
     in
     !register_hook w decl;
@@ -3236,7 +3244,7 @@ and wake w name =
 
 let rec declared_names (s : Ast.stmt) =
   match s.Ast.it with
-  | `Fn (name, _, _, _) | `Type_decl (name, _, _) -> [ name ]
+  | `Fn (name, _, _, _) | `Type_decl (name, _, _, _) -> [ name ]
   | `Trait_decl (name, _, _) -> [ name ]
   | `Var_decl (name, _, _) -> [ name ]
   | `Var_tuple (names, _) -> names
@@ -3273,7 +3281,7 @@ let module_record w prefix shown =
   in
   let rec name_of (s : Ast.stmt) =
     match s.Ast.it with
-    | `Fn (n, _, _, _) | `Type_decl (n, _, _) | `Trait_decl (n, _, _) -> Some n
+    | `Fn (n, _, _, _) | `Type_decl (n, _, _, _) | `Trait_decl (n, _, _) -> Some n
     | `Type_members (decl, _) -> name_of decl
     | `Attributed (_, inner) -> name_of inner
     | _ -> None
@@ -3378,7 +3386,7 @@ let declared_traits (p : Ast.program) =
 
 let rec note_type w (s : Ast.stmt) =
   match s.Ast.it with
-  | `Type_decl (name, _, _) -> Hashtbl.replace w.type_names name ()
+  | `Type_decl (name, _, _, _) -> Hashtbl.replace w.type_names name ()
   | `Attributed (_, inner) -> note_type w inner
   | _ -> ()
 
@@ -3560,7 +3568,7 @@ let in_bodies (f : Ast.stmt -> Ast.stmt list) (p : Ast.program) : Ast.program =
 let split_local_members =
   in_bodies @@ attributed_first (fun (s : Ast.stmt) ->
     match s.Ast.it with
-    | `Type_members (({ Ast.it = `Type_decl (name, params, _); _ } as decl), members) ->
+    | `Type_members (({ Ast.it = `Type_decl (name, params, _, _); _ } as decl), members) ->
       if List.exists (fun (p : Ast.type_param) -> Option.is_some p.Ast.tp_ty) params
          || List.exists (fun (m : Ast.stmt) -> match m.Ast.it with `Meta _ -> true | _ -> false) members
       then fail s.Ast.span "A type taking a value or holding a meta block is declared only at the top level.";
@@ -3592,13 +3600,13 @@ let types_of w (p : Ast.program) =
   List.concat_map
     (attributed_first (fun (s : Ast.stmt) ->
       match s.Ast.it with
-      | `Type_members (({ Ast.it = `Type_decl (name, params, _); _ } as decl), members) ->
+      | `Type_members (({ Ast.it = `Type_decl (name, params, _, _); _ } as decl), members) ->
         if takes_value params || List.exists runs_meta members
         then (
           comptime_type name params decl members;
           [])
         else members_as_impl s decl name params members
-      | `Type_decl (name, params, _) when takes_value params ->
+      | `Type_decl (name, params, _, _) when takes_value params ->
         comptime_type name params s [];
         []
       | _ -> [ s ]))
@@ -3610,7 +3618,7 @@ let types_of w (p : Ast.program) =
 let rename_local_types (p : Ast.program) =
   let rec declared_type (s : Ast.stmt) =
     match s.Ast.it with
-    | `Type_decl (name, _, _) -> Some name
+    | `Type_decl (name, _, _, _) -> Some name
     | `Attributed (_, inner) -> declared_type inner
     | _ -> None
   in
@@ -3675,7 +3683,7 @@ let note_written w (s : Ast.stmt) =
 
 let note_generic w (s : Ast.resolved_stmt) =
   match s.Ast.it with
-  | `Type_decl (name, (_ :: _ as params), body) when not (Hashtbl.mem w.comptime_types name) ->
+  | `Type_decl (name, (_ :: _ as params), body, layout) when not (Hashtbl.mem w.comptime_types name) ->
     incr Typecheck.walk_decl_count;
     Hashtbl.replace Types.generic_types name ();
     Hashtbl.replace
@@ -3684,7 +3692,7 @@ let note_generic w (s : Ast.resolved_stmt) =
       { tt_id = !Typecheck.walk_decl_count
       ; tt_name = name
       ; tt_params = params
-      ; tt_decl = Ast.at s.Ast.span (`Type_decl (name, params, body))
+      ; tt_decl = Ast.at s.Ast.span (`Type_decl (name, params, body, layout))
       ; tt_members = []
       }
   | _ -> ()
@@ -4130,16 +4138,17 @@ let monomorphized w (type_level : Ast.resolved_stmt list) (code : Ast.resolved_s
   let code = List.map stmt code in
   let declared (s : Ast.resolved_stmt) =
     match s.Ast.it with
-    | `Type_decl (name, params, Ast.T_fields fields) ->
+    | `Type_decl (name, params, Ast.T_fields fields, layout) ->
       { s with
         Ast.it =
           `Type_decl
             ( name
             , params
             , Ast.T_fields
-                (List.map (fun (f : Ast.field) -> { f with Ast.f_ty = renamed_type ~reach w f.Ast.f_ty }) fields) )
+                (List.map (fun (f : Ast.field) -> { f with Ast.f_ty = renamed_type ~reach w f.Ast.f_ty }) fields)
+            , layout )
       }
-    | `Type_decl (name, params, Ast.T_variants variants) ->
+    | `Type_decl (name, params, Ast.T_variants variants, layout) ->
       { s with
         Ast.it =
           `Type_decl
@@ -4152,7 +4161,8 @@ let monomorphized w (type_level : Ast.resolved_stmt list) (code : Ast.resolved_s
                        Ast.v_payload = Ast.map_payload (renamed_type ~reach w) v.Ast.v_payload
                      ; v_result = Option.map (renamed_type ~reach w) v.Ast.v_result
                      })
-                   variants) )
+                   variants)
+            , layout )
       }
     | _ -> s
   in
@@ -4160,7 +4170,7 @@ let monomorphized w (type_level : Ast.resolved_stmt list) (code : Ast.resolved_s
     List.partition
       (fun (s : Ast.resolved_stmt) ->
         match s.Ast.it with
-        | `Type_decl (name, _ :: _, _) -> not (Hashtbl.mem w.generic_decls name)
+        | `Type_decl (name, _ :: _, _, _) -> not (Hashtbl.mem w.generic_decls name)
         | _ -> true)
       type_level
   in
@@ -4179,7 +4189,7 @@ let monomorphized w (type_level : Ast.resolved_stmt list) (code : Ast.resolved_s
   settle ();
   let copies_of (s : Ast.resolved_stmt) =
     match s.Ast.it with
-    | `Type_decl (base, _, _) ->
+    | `Type_decl (base, _, _, _) ->
       List.filter_map
         (fun c ->
           match Hashtbl.find_opt made c, Hashtbl.find_opt Types.copies c with

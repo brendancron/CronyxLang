@@ -1,0 +1,18 @@
+flat type P { x: Int }
+
+var filled = Array<P>(3, P { x: 0 });
+filled[0].x = 5;
+print(filled[1].x);
+
+var arr: Array<P> = [P { x: 1 }, P { x: 2 }];
+var part = arr[0:1];
+part[0].x = 50;
+print(arr[0].x);
+
+var xs: List<P> = [];
+xs.push(P { x: 1 });
+xs.push(P { x: 2 });
+xs.push(P { x: 3 });
+var p = xs[0];
+p.x = 9;
+print(xs[0].x);

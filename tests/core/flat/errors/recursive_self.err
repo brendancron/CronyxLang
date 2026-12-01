@@ -1,0 +1,1 @@
+[1:36] Flat type 'Node' holds itself in place (Node.next), so it has no finite size.

@@ -264,10 +264,11 @@ let rec write_stmt buf indent (s : Ast.stmt) =
     nested
       (Printf.sprintf "for %s in %s" (String.concat ", " names) (string_of_expr iterable))
       [ body ]
-  | `Type_decl (name, params, body) ->
+  | `Type_decl (name, params, body, layout) ->
     line
-      "%s(type %s%s%s)\n"
+      "%s(%stype %s%s%s)\n"
       pad
+      (match layout with Ast.Flat -> "flat " | Ast.Plain -> "")
       name
       (match params with
        | [] -> ""
@@ -441,7 +442,7 @@ let rec write_processed_stmt buf indent (s : Ast.resolved_stmt) =
   | `Return value -> line "%s(return %s)\n" pad (opt_processed_expr value)
   | `Break -> line "%s(break)\n" pad
   | `Continue -> line "%s(continue)\n" pad
-  | `Type_decl (name, _, _) -> line "%s(type %s)\n" pad name
+  | `Type_decl (name, _, _, _) -> line "%s(type %s)\n" pad name
   | `Match (scrutinee, cases) ->
     nested
       (Printf.sprintf "match %s" (string_of_processed_expr scrutinee))
@@ -463,6 +464,10 @@ end
 
 (* A module's names carry its path, `std#Format#str#0`; the instance's own
    number is kept, since it says which instance a call reaches. *)
+let flat_prefix = function
+  | Ast.Flat -> "flat "
+  | Ast.Plain -> ""
+
 let readable name =
   if String.equal name Ast.program_main then "main" else
   let parts = String.split_on_char '#' name in
@@ -638,13 +643,14 @@ and write_cronyx_stmt buf indent (s : Ast.resolved_stmt) =
   | `Return (Some v) -> line "return %s;" (expr v)
   | `Break -> line "break;"
   | `Continue -> line "continue;"
-  | `Type_decl (name, _, Ast.T_fields fields) ->
+  | `Type_decl (name, _, Ast.T_fields fields, layout) ->
     line
-      "type %s { %s }"
+      "%stype %s { %s }"
+      (flat_prefix layout)
       (readable name)
       (String.concat ", " (List.map (fun (f : Ast.field) -> f.Ast.f_name ^ ": " ^ string_of_type_expr f.Ast.f_ty) fields))
-  | `Type_decl (name, _, Ast.T_variants variants) ->
-    line "type %s { %s }" (readable name) (String.concat ", " (List.map (fun (v : Ast.variant) -> v.Ast.v_name) variants))
+  | `Type_decl (name, _, Ast.T_variants variants, layout) ->
+    line "%stype %s { %s }" (flat_prefix layout) (readable name) (String.concat ", " (List.map (fun (v : Ast.variant) -> v.Ast.v_name) variants))
   | `Match (scrutinee, cases) ->
     line "match %s {" (expr scrutinee);
     List.iter

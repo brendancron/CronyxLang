@@ -1,0 +1,17 @@
+flat type Token { Num(Int), Plus, Minus }
+
+fn show(t: Token): String {
+    return match t {
+        Token.Num(n) => "num " + str(n),
+        Token.Plus => "plus",
+        Token.Minus => "minus",
+    };
+}
+
+var a = Token.Num(3);
+var b = a;
+b = Token.Plus;
+print(show(a));
+print(show(b));
+print(a);
+print(a == Token.Num(3));

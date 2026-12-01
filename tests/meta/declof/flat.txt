@@ -1,0 +1,9 @@
+true
+false
+flat type Point {
+    x: Int,
+    y: Int
+}
+
+true
+1

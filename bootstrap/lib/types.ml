@@ -1473,6 +1473,10 @@ let declarations : (string, infer_ty list * infer_fields) Hashtbl.t = Hashtbl.cr
 
 let declare_fields name vars fields = Hashtbl.replace declarations name (vars, fields)
 
+let flat_types : (string, unit) Hashtbl.t = Hashtbl.create 8
+let declare_flat name = Hashtbl.replace flat_types name ()
+let is_flat name = Hashtbl.mem flat_types name
+
 (* Per parameter, the row variable a declaration's fields are open in where the
    parameter stands in a row -- `E` in `next: () -> <E> Option<T>` -- and
    [None] where it stands in a type. *)

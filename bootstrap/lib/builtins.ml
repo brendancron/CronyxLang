@@ -342,7 +342,7 @@ let values ~out ~globals =
       | [ Value.Array items; Value.Int start; Value.Int stop ] ->
         if start < 0 || stop > Array.length items
         then Value.fail span "__array_copy: %d to %d is outside an array of %d." start stop (Array.length items);
-        Value.Array (if stop <= start then [||] else Array.sub items start (stop - start))
+        Value.Array (if stop <= start then [||] else Array.map Value.copied (Array.sub items start (stop - start)))
       | _ -> Value.fail span "__array_copy takes an array and two bounds.")
   ; native "__array_clear" (Some 2) (fun span args ->
       match args with
@@ -372,8 +372,7 @@ let values ~out ~globals =
       | [ Value.Array items; Value.Int length; fill ] ->
         if length < Array.length items
         then Value.fail span "__array_grow: %d is shorter than an array of %d." length (Array.length items);
-        let grown = Array.make length fill in
-        Array.blit items 0 grown 0 (Array.length items);
+        let grown = Array.init length (fun i -> if i < Array.length items then Value.copied items.(i) else Value.copied fill) in
         Value.Array grown
       | _ -> Value.fail span "__array_grow takes an array, a length and a value.")
   ; one "__write_out" (fun span v ->

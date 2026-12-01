@@ -335,7 +335,7 @@ let load roots ?namespace:entry_namespace ?(seeds = []) ?(core = true) entry =
 let rec declared_name (s : Ast.stmt) =
   match s.Ast.it with
   | `Fn (name, _, _, _) -> Some name
-  | `Type_decl (name, _, _) -> Some name
+  | `Type_decl (name, _, _, _) -> Some name
   | `Type_members (decl, _) | `Trait_members (decl, _) -> declared_name decl
   | `Trait_decl (name, _, _) -> Some name
   | `Attributed (_, inner) -> declared_name inner
@@ -684,7 +684,7 @@ let rewrite
         `Type_members (stmt locals decl, List.map (stmt locals) members)
       | `Trait_members (decl, metas) ->
         `Trait_members (stmt locals decl, List.map (stmt locals) metas)
-      | `Type_decl (name, params, body) ->
+      | `Type_decl (name, params, body, layout) ->
         let body =
           match body with
           | Ast.T_fields fields ->
@@ -700,7 +700,7 @@ let rewrite
                    })
                  variants)
         in
-        `Type_decl (resolve_type name, params, body)
+        `Type_decl (resolve_type name, params, body, layout)
       | `Trait_decl (name, params, body) ->
         `Trait_decl
           ( resolve_type name

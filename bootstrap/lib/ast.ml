@@ -240,7 +240,11 @@ type type_body =
   | T_fields of field list
   | T_variants of variant list
 
-type type_defs = [ `Type_decl of string * type_param list * type_body ]
+type layout =
+  | Plain
+  | Flat
+
+type type_defs = [ `Type_decl of string * type_param list * type_body * layout ]
 
 (* Only [stmt_kind] carries this, so the checker unwrapping one is what erases
    every declaration attribute: no later stage's type can hold one, and a pass

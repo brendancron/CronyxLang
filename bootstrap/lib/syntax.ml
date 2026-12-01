@@ -354,9 +354,9 @@ and decl (s : Ast.stmt) : Value.value =
             "FnDecl"
             [ "name", name n; "params", list param params; "signature", signature sg; "body", stmts body ]
         ]
-    | `Type_decl (n, params, body) -> k "Type" [ type_decl n params body ]
-    | `Type_members ({ Ast.it = `Type_decl (n, params, body); _ }, members) ->
-      k "TypeWithMembers" [ type_decl n params body; list stmt members ]
+    | `Type_decl (n, params, body, layout) -> k "Type" [ type_decl n params body layout ]
+    | `Type_members ({ Ast.it = `Type_decl (n, params, body, layout); _ }, members) ->
+      k "TypeWithMembers" [ type_decl n params body layout; list stmt members ]
     | `Trait_decl (n, params, body) -> k "Trait" [ trait_decl n params body ]
     | `Trait_members ({ Ast.it = `Trait_decl (n, params, body); _ }, metas) ->
       k "TraitWithMembers" [ trait_decl n params body; list stmt metas ]
@@ -387,7 +387,7 @@ and decl (s : Ast.stmt) : Value.value =
   in
   record "Decl" [ "kind", kind; "attrs", list attribute attrs; "span", span s.Ast.span ]
 
-and type_decl n params (body : Ast.type_body) =
+and type_decl n params (body : Ast.type_body) layout =
   let body =
     match body with
     | Ast.T_fields fields ->
@@ -424,7 +424,9 @@ and type_decl n params (body : Ast.type_body) =
             variants
         ]
   in
-  record "TypeDecl" [ "name", name n; "params", list type_param params; "body", body ]
+  record
+    "TypeDecl"
+    [ "name", name n; "params", list type_param params; "body", body; "flat", bool (layout = Ast.Flat) ]
 
 and trait_decl n params (body : Ast.trait_body) =
   record
@@ -873,7 +875,11 @@ and read_type_decl r t : Ast.stmt_kind =
            variants)
     | l, _ -> malformed "'%s' is not a type body." l
   in
-  `Type_decl (read_name (field "name" t), read_list (read_type_param r) (field "params" t), body)
+  `Type_decl
+    ( read_name (field "name" t)
+    , read_list (read_type_param r) (field "params" t)
+    , body
+    , if read_bool (field "flat" t) then Ast.Flat else Ast.Plain )
 
 (* ---- which kind a value is ---- *)
 
