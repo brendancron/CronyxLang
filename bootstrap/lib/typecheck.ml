@@ -2321,6 +2321,31 @@ let annotated_or_fresh = function
   | Some t -> infer_ty_of_annotation t
   | None -> Types.fresh ()
 
+(* An unwritten result is `Unit`, not inferred: a trait object's slot has no
+   one impl to infer it from. *)
+let trait_result (m : Ast.method_sig) =
+  match m.Ast.ms_signature.Ast.ret with
+  | Some t -> infer_ty_of_annotation t
+  | None -> Types.IUnit
+
+(* Rewrites the signature rather than answering a type because the walk reads
+   the signature again. *)
+let impl_signature trait (m : (_, _) Ast.method_def) =
+  let sg = m.Ast.md_signature in
+  match sg.Ast.ret, trait with
+  | None, Some (name, _) ->
+    (match Hashtbl.find_opt ctx_traits name with
+     | Some (_, body)
+       when List.exists
+              (fun (r : Ast.method_sig) ->
+                String.equal r.Ast.ms_name m.Ast.md_name && Option.is_none r.Ast.ms_signature.Ast.ret)
+              body.Ast.tb_methods ->
+       { sg with Ast.ret = Some { Ast.it = Ast.Ty_name "Unit"; span = Source_map.Span.nowhere; ann = () } }
+     | _ -> sg)
+  | _ -> sg
+
+let impl_result trait m = annotated_or_fresh (impl_signature trait m).Ast.ret
+
 (* `<T: Show>` and `<n: Int>` are one syntax: only whether the annotation's head
    names a trait tells a bound from a value. *)
 let is_value_param (p : Ast.static_param) =
@@ -6135,7 +6160,7 @@ and infer_expr_impl ?expected ?(at_root = false) ?(root_body = false) env ctx (e
             Types.IFn
               ( receiver.Ast.ann
                 :: List.map (fun (p : Ast.param) -> annotated_or_fresh p.Ast.ty) rest
-              , annotated_or_fresh m.Ast.ms_signature.Ast.ret
+              , trait_result m
               , (match m.Ast.ms_signature.Ast.row with
                  | Some labels -> row_of_labels ~span labels
                  (* A table's slot holds an impl compiled for the trait's
@@ -7384,7 +7409,7 @@ and conforming_method
   with_type_params own (fun () ->
     let types params = List.map (fun (p : Ast.param) -> annotated_or_fresh p.Ast.ty) params in
     let declared = types declared_params
-    and declared_ret = annotated_or_fresh r.Ast.ms_signature.Ast.ret in
+    and declared_ret = trait_result r in
     let defined = types defined_params
     and defined_ret = annotated_or_fresh m.Ast.md_signature.Ast.ret in
     let written (sg : Ast.signature) = Option.value ~default:[] sg.Ast.row in
@@ -7718,7 +7743,7 @@ and hoist env (body : Ast.stmt list) =
                 let scheme =
                   declared_scheme
                     type_params
-                    (Types.IFn (param_types, annotated_or_fresh m.Ast.md_signature.Ast.ret, row))
+                    (Types.IFn (param_types, impl_result trait m, row))
                 in
                 bind env mangled scheme;
                 Hashtbl.replace unchecked mangled (Some scheme);
@@ -7729,7 +7754,7 @@ and hoist env (body : Ast.stmt list) =
                   ~vars:type_params
                   ~values
                   ~params:m.Ast.md_params
-                  ~sg:m.Ast.md_signature
+                  ~sg:(impl_signature trait m)
                   ~body:m.Ast.md_body
                   ~impl:(Some (trait, type_name, params))
                   ~span:s.Ast.span)
@@ -7752,7 +7777,7 @@ and hoist env (body : Ast.stmt list) =
                     type_params
                     (Types.IFn
                        ( List.map (fun (p : Ast.param) -> annotated_or_fresh p.Ast.ty) written
-                       , annotated_or_fresh m.Ast.md_signature.Ast.ret
+                       , impl_result trait m
                        , row ))
                 in
                 bind env mangled scheme;
@@ -7764,7 +7789,7 @@ and hoist env (body : Ast.stmt list) =
                   ~vars:type_params
                   ~values
                   ~params:m.Ast.md_params
-                  ~sg:m.Ast.md_signature
+                  ~sg:(impl_signature trait m)
                   ~body:m.Ast.md_body
                   ~impl:(Some (trait, type_name, params))
                   ~span:s.Ast.span))
@@ -8464,7 +8489,7 @@ and infer_stmt_impl ~generalize env ctx assigned (s : Ast.stmt) : checked_stmt =
               ( List.map
                   (fun (p : Ast.param) -> annotated_or_fresh p.Ast.ty)
                   m.Ast.md_params
-              , annotated_or_fresh m.Ast.md_signature.Ast.ret
+              , impl_result trait m
               , Types.fresh_row () )
           in
           note_continuation trait m;
@@ -9620,7 +9645,7 @@ and handler_signature span ~answer ~shapes label args (ops : Ast.op_decl list) d
           in
           with_type_params (("R", answer) :: rows) (fun () ->
             ( List.map (fun (p : Ast.param) -> annotated_or_fresh p.Ast.ty) sg.Ast.ms_params
-            , annotated_or_fresh sg.Ast.ms_signature.Ast.ret ))
+            , trait_result sg ))
         | None ->
           let params = List.map (fun (p : Ast.param) -> annotated_or_fresh p.Ast.ty) op.Ast.op_params in
           let result = annotated_or_fresh op.Ast.op_ret in

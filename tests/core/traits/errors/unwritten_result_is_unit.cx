@@ -1,0 +1,6 @@
+trait Num { fn num(self); }
+type A;
+impl Num for A { fn num(self) { return 4; } }
+
+var a = A;
+a.num();
